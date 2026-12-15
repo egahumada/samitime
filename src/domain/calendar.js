@@ -1,0 +1,318 @@
+import {
+  addDays,
+  buildExceptionsMap,
+  computeShiftForDate,
+  formatDateShort,
+  formatTimeRange,
+  getMonthGrid,
+  parseDateParts,
+  toLocalDateString,
+} from './shifts.js';
+
+export const CALENDAR_FILTER_KEYS = ['shifts', 'free', 'visits', 'school', 'soccer', 'other'];
+
+export const DEFAULT_CALENDAR_FILTERS = {
+  shifts: true,
+  free: true,
+  visits: true,
+  school: true,
+  soccer: true,
+  other: true,
+};
+
+export const VISIT_STATUS_META = {
+  draft: { id: 'draft', label: 'Borrador', badgeClass: 'event-visit-proposed', isConfirmed: false },
+  proposed: { id: 'proposed', label: 'Propuesta pendiente', badgeClass: 'event-visit-proposed', isConfirmed: false },
+  pending: { id: 'pending', label: 'Propuesta pendiente', badgeClass: 'event-visit-proposed', isConfirmed: false },
+  confirmed: { id: 'confirmed', label: 'Confirmada', badgeClass: 'event-visit-confirmed', isConfirmed: true },
+  change_requested: { id: 'change_requested', label: 'Cambio solicitado', badgeClass: 'event-visit-proposed', isConfirmed: false },
+  rejected: { id: 'rejected', label: 'Rechazada', badgeClass: 'event-visit-muted', isConfirmed: false },
+  cancelled: { id: 'cancelled', label: 'Cancelada', badgeClass: 'event-visit-muted', isConfirmed: false },
+};
+
+export const ACTIVITY_TYPE_META = {
+  school_schedule: { category: 'school', label: 'Horario colegio', icon: 'school', colorClass: 'event-school' },
+  school_pickup: { category: 'school', label: 'Retiro colegio', icon: 'school', colorClass: 'event-school' },
+  training: { category: 'soccer', label: 'Entrenamiento', icon: 'soccer', colorClass: 'event-training' },
+  match: { category: 'soccer', label: 'Partido', icon: 'trophy', colorClass: 'event-match' },
+  special: { category: 'other', label: 'Actividad especial', icon: 'spark', colorClass: 'event-other' },
+};
+
+export function getWeekDates(anchorDateStr) {
+  const parsed = parseDateParts(anchorDateStr || toLocalDateString());
+  if (!parsed) return [];
+  const d = new Date(parsed.utc);
+  const mondayOffset = (d.getUTCDay() + 6) % 7;
+  const mondayStr = addDays(anchorDateStr, -mondayOffset);
+  return Array.from({ length: 7 }, (_, i) => {
+    const date = addDays(mondayStr, i);
+    const p = parseDateParts(date);
+    return {
+      date,
+      dayNumber: p.day,
+      inMonth: true,
+    };
+  });
+}
+
+export function formatWeekRangeTitle(anchorDateStr) {
+  const week = getWeekDates(anchorDateStr);
+  if (week.length < 7) return '';
+  return `${formatDateShort(week[0].date)} – ${formatDateShort(week[6].date)}`;
+}
+
+export function findNextWorkShift(fromDateStr, cycle, exceptionsMap) {
+  if (!cycle) return null;
+  for (let offset = 1; offset <= 16; offset += 1) {
+    const dateStr = addDays(fromDateStr, offset);
+    const info = computeShiftForDate(dateStr, cycle, exceptionsMap);
+    if (info?.isWorkDay) {
+      return info;
+    }
+  }
+  return null;
+}
+
+function getShiftEventVisual(shiftInfo) {
+  const st = shiftInfo.effective.shiftType;
+  if (st === 'off') {
+    return {
+      filterCategory: 'free',
+      colorClass: 'event-free',
+      icon: 'leaf',
+      kindLabel: 'Día libre',
+    };
+  }
+  if (st === 'morning') {
+    return {
+      filterCategory: 'shifts',
+      colorClass: 'event-shift-morning',
+      icon: 'sun',
+      kindLabel: 'Turno Mañana',
+    };
+  }
+  if (st === 'afternoon') {
+    return {
+      filterCategory: 'shifts',
+      colorClass: 'event-shift-afternoon',
+      icon: 'sunset',
+      kindLabel: 'Turno Tarde',
+    };
+  }
+  if (st === 'night') {
+    return {
+      filterCategory: 'shifts',
+      colorClass: 'event-shift-night',
+      icon: 'moon',
+      kindLabel: 'Turno Noche',
+    };
+  }
+  return {
+    filterCategory: 'shifts',
+    colorClass: 'event-shift-custom',
+    icon: 'shifts',
+    kindLabel: shiftInfo.effective.label || 'Turno especial',
+  };
+}
+
+export function buildShiftCalendarEvent(dateStr, cycle, exceptionsMap) {
+  if (!cycle) return null;
+  const info = computeShiftForDate(dateStr, cycle, exceptionsMap);
+  if (!info) return null;
+
+  const visual = getShiftEventVisual(info);
+  const timeRange = formatTimeRange(
+    info.effective.startTime,
+    info.effective.endTime,
+    info.effective.shiftType
+  );
+  const nextWorkShift = !info.isWorkDay ? findNextWorkShift(dateStr, cycle, exceptionsMap) : null;
+
+  return {
+    id: `shift:${dateStr}`,
+    source: 'shifts',
+    group: 'laboral',
+    filterCategory: visual.filterCategory,
+    date: dateStr,
+    title: info.effective.label,
+    shortLabel: info.effective.label,
+    startTime: info.isWorkDay ? info.effective.startTime : '',
+    endTime: info.isWorkDay ? info.effective.endTime : '',
+    timeText: info.isWorkDay ? timeRange : 'Sin jornada laboral',
+    crossesMidnight: Boolean(info.effective.crossesMidnight),
+    colorClass: visual.colorClass,
+    icon: visual.icon,
+    hasException: info.hasException,
+    meta: {
+      cycleDay: info.cycleDay,
+      cycleNumber: info.cycleNumber,
+      isWorkDay: info.isWorkDay,
+      shiftType: info.effective.shiftType,
+      baseLabel: info.base.label,
+      exceptionKindLabel: info.effective.exceptionKindLabel || '',
+      notes: info.effective.notes || '',
+      nextWorkShift,
+    },
+  };
+}
+
+export function normalizeVisitToCalendarEvent(visit) {
+  if (!visit?.visit_date) return null;
+  const rawStatus = String(visit.status || 'proposed').toLowerCase();
+  const statusMeta = VISIT_STATUS_META[rawStatus] || VISIT_STATUS_META.proposed;
+  const visitId = visit.id || `${visit.visit_date}-${visit.start_time || 'all'}`;
+
+  return {
+    id: `visit:${visitId}`,
+    source: 'visits',
+    group: 'familiar',
+    filterCategory: 'visits',
+    date: visit.visit_date,
+    title: visit.title || (statusMeta.isConfirmed ? 'Visita con Samuel' : `Visita (${statusMeta.label})`),
+    shortLabel: statusMeta.isConfirmed ? 'Visita' : statusMeta.label,
+    startTime: visit.start_time || '',
+    endTime: visit.end_time || '',
+    timeText:
+      visit.start_time && visit.end_time
+        ? `${visit.start_time}–${visit.end_time}`
+        : visit.start_time || 'Horario por definir',
+    crossesMidnight: false,
+    colorClass: statusMeta.badgeClass,
+    icon: statusMeta.isConfirmed ? 'check' : 'visits',
+    hasException: false,
+    meta: {
+      status: statusMeta.id,
+      statusLabel: statusMeta.label,
+      isConfirmed: statusMeta.isConfirmed,
+      pickupLocation: visit.pickup_location || '',
+      dropoffLocation: visit.dropoff_location || '',
+      notes: visit.notes || '',
+    },
+  };
+}
+
+export function normalizeActivityToCalendarEvent(activity) {
+  const dateStr = activity?.activity_date || activity?.date;
+  if (!dateStr) return null;
+  const meta = ACTIVITY_TYPE_META[activity.activity_type] || ACTIVITY_TYPE_META.special;
+  const actId = activity.id || `${dateStr}-${activity.activity_type}-${activity.title || 'act'}`;
+
+  return {
+    id: `activity:${actId}`,
+    source: 'activities',
+    group: 'familiar',
+    filterCategory: meta.category,
+    date: dateStr,
+    title: activity.title || meta.label,
+    shortLabel: meta.label,
+    startTime: activity.start_time || '',
+    endTime: activity.end_time || '',
+    timeText:
+      activity.start_time && activity.end_time
+        ? `${activity.start_time}–${activity.end_time}`
+        : activity.start_time || 'Todo el día',
+    crossesMidnight: false,
+    colorClass: meta.colorClass,
+    icon: meta.icon,
+    hasException: false,
+    meta: {
+      activityType: activity.activity_type || 'special',
+      activityTypeLabel: meta.label,
+      location: activity.location || '',
+      pickupInfo: activity.pickup_info || '',
+      notes: activity.notes || '',
+    },
+  };
+}
+
+export function deduplicateEvents(events = []) {
+  const seen = new Map();
+  for (const ev of events) {
+    if (ev?.id && !seen.has(ev.id)) {
+      seen.set(ev.id, ev);
+    }
+  }
+  return [...seen.values()];
+}
+
+export function sortEventsChronologically(events = []) {
+  return [...events].sort((a, b) => {
+    const aHasTime = Boolean(a.startTime);
+    const bHasTime = Boolean(b.startTime);
+    if (aHasTime && !bHasTime) return -1;
+    if (!aHasTime && bHasTime) return 1;
+    if (aHasTime && bHasTime && a.startTime !== b.startTime) {
+      return a.startTime.localeCompare(b.startTime);
+    }
+    if (a.group !== b.group) {
+      return a.group === 'laboral' ? -1 : 1;
+    }
+    return a.title.localeCompare(b.title);
+  });
+}
+
+export function getCalendarEventsForDates(
+  dates,
+  { cycle = null, exceptions = [], visits = [], activities = [], filters = DEFAULT_CALENDAR_FILTERS } = {}
+) {
+  const exMap = exceptions instanceof Map ? exceptions : buildExceptionsMap(exceptions);
+  const dateSet = new Set(dates);
+  const all = [];
+
+  for (const dateStr of dateSet) {
+    const shiftEv = buildShiftCalendarEvent(dateStr, cycle, exMap);
+    if (shiftEv) all.push(shiftEv);
+  }
+
+  for (const v of visits || []) {
+    const ev = normalizeVisitToCalendarEvent(v);
+    if (ev && dateSet.has(ev.date)) all.push(ev);
+  }
+
+  for (const act of activities || []) {
+    const ev = normalizeActivityToCalendarEvent(act);
+    if (ev && dateSet.has(ev.date)) all.push(ev);
+  }
+
+  const deduped = deduplicateEvents(all);
+  const activeFilters = { ...DEFAULT_CALENDAR_FILTERS, ...(filters || {}) };
+  const filtered = deduped.filter((ev) => activeFilters[ev.filterCategory] !== false);
+
+  const byDate = new Map();
+  for (const dateStr of dates) {
+    byDate.set(dateStr, []);
+  }
+  for (const ev of filtered) {
+    if (!byDate.has(ev.date)) byDate.set(ev.date, []);
+    byDate.get(ev.date).push(ev);
+  }
+  for (const [dateStr, list] of byDate.entries()) {
+    byDate.set(dateStr, sortEventsChronologically(list));
+  }
+
+  return {
+    byDate,
+    allFiltered: filtered,
+    allUnfilteredCount: deduped.length,
+  };
+}
+
+export function getMonthCalendarData(year, month, sources) {
+  const cells = getMonthGrid(year, month);
+  const dates = cells.map((c) => c.date);
+  const { byDate } = getCalendarEventsForDates(dates, sources);
+  return cells.map((c) => ({
+    ...c,
+    events: byDate.get(c.date) || [],
+  }));
+}
+
+export function getWeekCalendarData(anchorDateStr, sources) {
+  const cells = getWeekDates(anchorDateStr);
+  const dates = cells.map((c) => c.date);
+  const { byDate } = getCalendarEventsForDates(dates, sources);
+  return cells.map((c) => ({
+    ...c,
+    events: byDate.get(c.date) || [],
+  }));
+}

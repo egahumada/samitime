@@ -63,6 +63,35 @@
 
   --shift-exception-accent: #C96A2B;
 
+  /* Eventos Calendario General (Etapa 3) */
+  --ev-visit-proposed-bg: #FDE5CE;
+  --ev-visit-proposed-text: #8B4513;
+  --ev-visit-proposed-border: #F2B885;
+
+  --ev-visit-confirmed-bg: #344C43;
+  --ev-visit-confirmed-text: #FFFFFF;
+  --ev-visit-confirmed-border: #273A33;
+
+  --ev-visit-muted-bg: #EBE8E0;
+  --ev-visit-muted-text: #656B67;
+  --ev-visit-muted-border: #C9CECA;
+
+  --ev-school-bg: #EFE9DA;
+  --ev-school-text: #4B4535;
+  --ev-school-border: #D4CBB4;
+
+  --ev-training-bg: #D3E4F8;
+  --ev-training-text: #1F4368;
+  --ev-training-border: #A6C6EC;
+
+  --ev-match-bg: #236B43;
+  --ev-match-text: #FFFFFF;
+  --ev-match-border: #1B5434;
+
+  --ev-other-bg: #E7ECE8;
+  --ev-other-text: #344C43;
+  --ev-other-border: #B8CEB8;
+
   --radius-card: 22px;
   --radius-md: 16px;
   --radius-sm: 12px;
@@ -134,4 +163,32 @@ html[data-theme="dark"] {
   --shift-custom-border: rgba(184, 206, 184, 0.35);
 
   --shift-exception-accent: #F09A5E;
+
+  --ev-visit-proposed-bg: rgba(235, 146, 78, 0.22);
+  --ev-visit-proposed-text: #FAD0AD;
+  --ev-visit-proposed-border: rgba(235, 146, 78, 0.5);
+
+  --ev-visit-confirmed-bg: #344C43;
+  --ev-visit-confirmed-text: #F2EEE3;
+  --ev-visit-confirmed-border: #789B83;
+
+  --ev-visit-muted-bg: rgba(242, 238, 227, 0.1);
+  --ev-visit-muted-text: #A4B8AC;
+  --ev-visit-muted-border: rgba(184, 206, 184, 0.22);
+
+  --ev-school-bg: rgba(242, 238, 227, 0.16);
+  --ev-school-text: #EFEAD9;
+  --ev-school-border: rgba(242, 238, 227, 0.32);
+
+  --ev-training-bg: rgba(130, 178, 232, 0.22);
+  --ev-training-text: #CEE4FC;
+  --ev-training-border: rgba(130, 178, 232, 0.45);
+
+  --ev-match-bg: #2B7A4E;
+  --ev-match-text: #FFFFFF;
+  --ev-match-border: #55A678;
+
+  --ev-other-bg: rgba(184, 206, 184, 0.14);
+  --ev-other-text: #D4E1D5;
+  --ev-other-border: rgba(184, 206, 184, 0.3);
 }

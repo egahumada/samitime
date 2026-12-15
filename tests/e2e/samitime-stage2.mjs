@@ -104,10 +104,10 @@ async function runStage2Desktop(appUrl, mock) {
       return {
         cellCount: cells.length,
         uniqueDates: new Set(dates).size,
-        hasMorning: cells.some((c) => c.classList.contains('shift-morning')),
-        hasAfternoon: cells.some((c) => c.classList.contains('shift-afternoon')),
-        hasNight: cells.some((c) => c.classList.contains('shift-night')),
-        hasOff: cells.some((c) => c.classList.contains('shift-off')),
+        hasMorning: cells.some((c) => c.classList.contains('event-shift-morning')),
+        hasAfternoon: cells.some((c) => c.classList.contains('event-shift-afternoon')),
+        hasNight: cells.some((c) => c.classList.contains('event-shift-night')),
+        hasOff: cells.some((c) => c.classList.contains('event-free')),
         exceptionDots: document.querySelectorAll('.cal-exception-dot').length,
       };
     });
@@ -118,11 +118,15 @@ async function runStage2Desktop(appUrl, mock) {
     assert.equal(calMetrics.hasOff, true);
     assert.equal(calMetrics.exceptionDots, 1);
 
-    // Select modified date in calendar -> verify detail shows original vs exception
+    // Select modified date in calendar -> verify detail & event modal show original vs exception
     await page.click(`[data-cal-date="${targetExDate}"]`);
     const detailText = await page.textContent('#calendar-day-detail');
     assert.match(detailText, /Vacaciones/);
-    assert.match(detailText, /original: Noche/i);
+    await page.click('#calendar-day-detail [data-open-event]');
+    await page.waitForSelector('#event-detail-backdrop');
+    const modalText = await page.textContent('#event-detail-backdrop');
+    assert.match(modalText, /original: Noche/i);
+    await page.click('#btn-close-event-detail');
 
     // Navigate previous & next month without duplicating events
     await page.click('#btn-cal-next');

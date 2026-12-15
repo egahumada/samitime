@@ -1289,3 +1289,275 @@ html[data-theme="dark"] .card-hero {
   flex-direction: column;
   gap: 14px;
 }
+
+/* Calendario General — Etapa 3 */
+.cal-mode-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  padding: 5px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface-alt);
+  border: 1px solid var(--border-subtle);
+}
+
+.cal-mode-tab {
+  min-height: 44px;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.92rem;
+  font-weight: 700;
+  padding: 6px 10px;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.cal-mode-tab.active {
+  background-color: var(--accent-primary);
+  color: var(--text-on-deep);
+}
+
+.cal-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cal-filter-chip {
+  min-height: 40px;
+  padding: 6px 14px;
+  border-radius: var(--radius-pill);
+  border: 1.5px solid var(--border-strong);
+  background-color: var(--bg-surface-alt);
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.cal-filter-chip.active {
+  background-color: var(--accent-primary);
+  color: var(--text-on-deep);
+  border-color: transparent;
+}
+
+/* Event color classes (Stage 3 visual coding) */
+.ev-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  font-size: 0.78rem;
+  font-weight: 800;
+  border: 1px solid transparent;
+  width: fit-content;
+}
+
+.event-shift-morning {
+  background-color: var(--shift-morning-bg);
+  color: var(--shift-morning-text);
+  border-color: var(--shift-morning-border);
+}
+
+.event-shift-afternoon {
+  background-color: var(--shift-afternoon-bg);
+  color: var(--shift-afternoon-text);
+  border-color: var(--shift-afternoon-border);
+}
+
+.event-shift-night {
+  background-color: var(--shift-night-bg);
+  color: var(--shift-night-text);
+  border-color: var(--shift-night-border);
+}
+
+.event-shift-custom {
+  background-color: var(--shift-custom-bg);
+  color: var(--shift-custom-text);
+  border-color: var(--shift-custom-border);
+}
+
+.event-free {
+  background-color: var(--shift-off-bg);
+  color: var(--shift-off-text);
+  border-color: var(--shift-off-border);
+}
+
+.event-visit-proposed {
+  background-color: var(--ev-visit-proposed-bg);
+  color: var(--ev-visit-proposed-text);
+  border-color: var(--ev-visit-proposed-border);
+}
+
+.event-visit-confirmed {
+  background-color: var(--ev-visit-confirmed-bg);
+  color: var(--ev-visit-confirmed-text);
+  border-color: var(--ev-visit-confirmed-border);
+}
+
+.event-visit-muted {
+  background-color: var(--ev-visit-muted-bg);
+  color: var(--ev-visit-muted-text);
+  border-color: var(--ev-visit-muted-border);
+}
+
+.event-school {
+  background-color: var(--ev-school-bg);
+  color: var(--ev-school-text);
+  border-color: var(--ev-school-border);
+}
+
+.event-training {
+  background-color: var(--ev-training-bg);
+  color: var(--ev-training-text);
+  border-color: var(--ev-training-border);
+}
+
+.event-match {
+  background-color: var(--ev-match-bg);
+  color: var(--ev-match-text);
+  border-color: var(--ev-match-border);
+}
+
+.event-other {
+  background-color: var(--ev-other-bg);
+  color: var(--ev-other-text);
+  border-color: var(--ev-other-border);
+}
+
+/* Month cell event dots & multi-event indicator */
+.cal-cell.event-shift-morning {
+  background-color: var(--shift-morning-bg);
+  color: var(--shift-morning-text);
+  border-color: var(--shift-morning-border);
+}
+
+.cal-cell.event-shift-afternoon {
+  background-color: var(--shift-afternoon-bg);
+  color: var(--shift-afternoon-text);
+  border-color: var(--shift-afternoon-border);
+}
+
+.cal-cell.event-shift-night {
+  background-color: var(--shift-night-bg);
+  color: var(--shift-night-text);
+  border-color: var(--shift-night-border);
+}
+
+.cal-cell.event-shift-custom {
+  background-color: var(--shift-custom-bg);
+  color: var(--shift-custom-text);
+  border-color: var(--shift-custom-border);
+}
+
+.cal-cell.event-free {
+  background-color: var(--shift-off-bg);
+  color: var(--shift-off-text);
+  border-color: var(--shift-off-border);
+}
+
+.cal-cell-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 10px;
+}
+
+.cal-mini-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+}
+
+.cal-multi-count {
+  font-size: 0.66rem;
+  font-weight: 800;
+  opacity: 0.85;
+}
+
+/* Weekly & Daily Event Cards */
+.week-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.week-day-card {
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-alt);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.week-day-card.is-today {
+  border-color: var(--accent-primary);
+  box-shadow: inset 0 0 0 1px var(--accent-primary);
+}
+
+.week-day-card.is-selected {
+  border-color: var(--brand-sage);
+}
+
+.week-day-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.event-card-btn {
+  width: 100%;
+  min-height: 54px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  transition: transform 0.12s ease, opacity 0.15s ease;
+}
+
+.event-card-btn:hover {
+  transform: translateY(-1px);
+}
+
+.event-card-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.event-card-title {
+  font-size: 0.94rem;
+  font-weight: 800;
+  display: block;
+}
+
+.event-card-sub {
+  font-size: 0.82rem;
+  opacity: 0.88;
+  display: block;
+}
+
+.daily-group-label {
+  margin: 4px 0 0;
+  font-size: 0.82rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}

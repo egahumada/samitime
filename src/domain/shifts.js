@@ -32,7 +32,22 @@ const MONTHS_LONG = [
   'Diciembre',
 ];
 
+export const CHILE_TIMEZONE = 'America/Santiago';
+
 export function toLocalDateString(date = new Date()) {
+  try {
+    const formatted = new Intl.DateTimeFormat('en-CA', {
+      timeZone: CHILE_TIMEZONE,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(date);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(formatted)) {
+      return formatted;
+    }
+  } catch {
+    // Fallback to local runtime timezone
+  }
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, '0');
   const d = String(date.getDate()).padStart(2, '0');

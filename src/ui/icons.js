@@ -28,6 +28,22 @@ export function iconSvg(name, size = 22) {
       return `<svg ${common}><rect x="7" y="2" width="10" height="20" rx="2"></rect><line x1="12" y1="18" x2="12.01" y2="18"></line></svg>`;
     case 'frame':
       return `<svg ${common}><rect x="4" y="4" width="16" height="16" rx="4" stroke-dasharray="3 3"></rect><circle cx="12" cy="12" r="3"></circle></svg>`;
+    case 'sunset':
+      return `<svg ${common}><path d="M12 10V3"></path><path d="m4.93 10.93 1.41 1.41"></path><path d="M2 18h2"></path><path d="M20 18h2"></path><path d="m19.07 10.93-1.41 1.41"></path><path d="M22 22H2"></path><path d="M16 18a4 4 0 0 0-8 0"></path></svg>`;
+    case 'leaf':
+      return `<svg ${common}><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"></path><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"></path></svg>`;
+    case 'check':
+      return `<svg ${common}><path d="M20 6 9 17l-5-5"></path></svg>`;
+    case 'school':
+      return `<svg ${common}><path d="M22 10v6M2 10l10-5 10 5-10 5z"></path><path d="M6 12v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5"></path></svg>`;
+    case 'soccer':
+      return `<svg ${common}><circle cx="12" cy="12" r="9"></circle><polygon points="12 8 15.8 10.8 14.3 15 9.7 15 8.2 10.8"></polygon></svg>`;
+    case 'trophy':
+      return `<svg ${common}><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"></path><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"></path><path d="M4 22h16"></path><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"></path><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"></path><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"></path></svg>`;
+    case 'spark':
+      return `<svg ${common}><path d="m12 3 1.9 5.8L20 10l-6.1 1.2L12 17l-1.9-5.8L4 10l6.1-1.2Z"></path></svg>`;
+    case 'filter':
+      return `<svg ${common}><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon></svg>`;
     default:
       return `<svg ${common}><circle cx="12" cy="12" r="8"></circle></svg>`;
   }

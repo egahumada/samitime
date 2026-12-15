@@ -28,10 +28,18 @@ import {
 import {
   EXCEPTION_KINDS,
   SHIFT_TYPES,
+  addDays,
   createDefaultPattern,
   toLocalDateString,
   validateTimePair,
 } from './domain/shifts.js';
+import {
+  fetchExternalCalendarSources,
+  readLegendOpenPreference,
+  readStoredCalendarFilters,
+  saveCalendarFilters,
+  saveLegendOpenPreference,
+} from './services/calendar-sources.js';
 import { renderBottomNav, renderSidebar, renderTopBar } from './ui/components/navigation.js';
 import { showToast } from './ui/components/toast.js';
 import { renderAuthView } from './ui/views/auth-view.js';
@@ -51,10 +59,21 @@ let authUiState = {
   canResend: false,
 };
 
-function createDefaultCalendarUi() {
+function createDefaultCalendarUi({ preservePreferences = false } = {}) {
   const todayStr = toLocalDateString();
   const [year, month] = todayStr.split('-').map(Number);
-  return { year, month, selectedDate: todayStr };
+  return {
+    viewMode: preservePreferences && calendarUiState?.viewMode ? calendarUiState.viewMode : 'month',
+    year,
+    month,
+    selectedDate: todayStr,
+    filters: preservePreferences && calendarUiState?.filters ? calendarUiState.filters : readStoredCalendarFilters(),
+    legendOpen: preservePreferences && typeof calendarUiState?.legendOpen === 'boolean'
+      ? calendarUiState.legendOpen
+      : readLegendOpenPreference(),
+    activeEventId: null,
+    activeEventDate: null,
+  };
 }
 
 let shiftsUiState = {
@@ -89,15 +108,21 @@ function navigateTo(route) {
 
 async function loadUserShifts(session) {
   try {
-    const [cycle, exceptions] = await Promise.all([
+    const [cycle, exceptions, extSources] = await Promise.all([
       getActiveShiftCycle(session),
       getShiftExceptions(session),
+      fetchExternalCalendarSources(session),
     ]);
     setState({
       shifts: {
         loaded: true,
         cycle,
         exceptions,
+      },
+      calendarSources: {
+        loaded: true,
+        visits: extSources.visits || [],
+        activities: extSources.activities || [],
       },
     });
   } catch {
@@ -106,6 +131,11 @@ async function loadUserShifts(session) {
         loaded: true,
         cycle: null,
         exceptions: [],
+      },
+      calendarSources: {
+        loaded: true,
+        visits: [],
+        activities: [],
       },
     });
   }
@@ -529,6 +559,11 @@ function readCycleDraftFromForm() {
 function openExceptionModalForDate(dateStr) {
   const exceptions = getState().shifts?.exceptions || [];
   const existing = exceptions.find((e) => e.exception_date === dateStr) || null;
+  calendarUiState = {
+    ...calendarUiState,
+    activeEventId: null,
+    activeEventDate: null,
+  };
   shiftsUiState = {
     ...shiftsUiState,
     exceptionDate: dateStr,
@@ -765,8 +800,53 @@ function bindShiftsAndCalendarEvents() {
     }
   });
 
-  // Calendar navigation & day selection
+  // Calendar navigation, modes, filters, legend, and event details
+  document.querySelectorAll('[data-cal-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      calendarUiState = {
+        ...calendarUiState,
+        viewMode: btn.getAttribute('data-cal-mode'),
+        activeEventId: null,
+      };
+      render(getState());
+    });
+  });
+
+  document.querySelectorAll('[data-cal-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const key = btn.getAttribute('data-cal-filter');
+      const nextFilters = {
+        ...calendarUiState.filters,
+        [key]: calendarUiState.filters?.[key] === false,
+      };
+      saveCalendarFilters(nextFilters);
+      calendarUiState = {
+        ...calendarUiState,
+        filters: nextFilters,
+      };
+      render(getState());
+    });
+  });
+
+  document.getElementById('btn-toggle-legend')?.addEventListener('click', () => {
+    const nextOpen = !calendarUiState.legendOpen;
+    saveLegendOpenPreference(nextOpen);
+    calendarUiState = {
+      ...calendarUiState,
+      legendOpen: nextOpen,
+    };
+    render(getState());
+  });
+
   document.getElementById('btn-cal-prev')?.addEventListener('click', () => {
+    if (calendarUiState.viewMode === 'week' || calendarUiState.viewMode === 'day') {
+      const delta = calendarUiState.viewMode === 'week' ? -7 : -1;
+      const nextDate = addDays(calendarUiState.selectedDate, delta);
+      const [y, m] = nextDate.split('-').map(Number);
+      calendarUiState = { ...calendarUiState, year: y, month: m, selectedDate: nextDate };
+      render(getState());
+      return;
+    }
     let { year, month } = calendarUiState;
     month -= 1;
     if (month < 1) {
@@ -778,6 +858,14 @@ function bindShiftsAndCalendarEvents() {
   });
 
   document.getElementById('btn-cal-next')?.addEventListener('click', () => {
+    if (calendarUiState.viewMode === 'week' || calendarUiState.viewMode === 'day') {
+      const delta = calendarUiState.viewMode === 'week' ? 7 : 1;
+      const nextDate = addDays(calendarUiState.selectedDate, delta);
+      const [y, m] = nextDate.split('-').map(Number);
+      calendarUiState = { ...calendarUiState, year: y, month: m, selectedDate: nextDate };
+      render(getState());
+      return;
+    }
     let { year, month } = calendarUiState;
     month += 1;
     if (month > 12) {
@@ -789,7 +877,7 @@ function bindShiftsAndCalendarEvents() {
   });
 
   document.getElementById('btn-cal-today')?.addEventListener('click', () => {
-    calendarUiState = createDefaultCalendarUi();
+    calendarUiState = createDefaultCalendarUi({ preservePreferences: true });
     render(getState());
   });
 
@@ -797,9 +885,41 @@ function bindShiftsAndCalendarEvents() {
     btn.addEventListener('click', () => {
       const dateStr = btn.getAttribute('data-cal-date');
       const [y, m] = dateStr.split('-').map(Number);
-      calendarUiState = { year: y, month: m, selectedDate: dateStr };
+      calendarUiState = {
+        ...calendarUiState,
+        year: y,
+        month: m,
+        selectedDate: dateStr,
+        activeEventId: null,
+      };
       render(getState());
     });
+  });
+
+  document.querySelectorAll('[data-open-event]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const eventId = btn.getAttribute('data-open-event');
+      const weekDate = btn.closest('[data-week-date]')?.getAttribute('data-week-date') || null;
+      calendarUiState = {
+        ...calendarUiState,
+        selectedDate: weekDate || calendarUiState.selectedDate,
+        activeEventId: eventId,
+        activeEventDate: weekDate || calendarUiState.selectedDate,
+      };
+      render(getState());
+    });
+  });
+
+  document.getElementById('btn-close-event-detail')?.addEventListener('click', () => {
+    calendarUiState = { ...calendarUiState, activeEventId: null, activeEventDate: null };
+    render(getState());
+  });
+
+  document.getElementById('event-detail-backdrop')?.addEventListener('click', (e) => {
+    if (e.target.id === 'event-detail-backdrop') {
+      calendarUiState = { ...calendarUiState, activeEventId: null, activeEventDate: null };
+      render(getState());
+    }
   });
 }
 

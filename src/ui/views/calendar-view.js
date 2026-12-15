@@ -1,177 +1,549 @@
 import {
-  buildExceptionsMap,
-  computeShiftForDate,
+  DEFAULT_CALENDAR_FILTERS,
+  formatWeekRangeTitle,
+  getCalendarEventsForDates,
+  getMonthCalendarData,
+  getWeekCalendarData,
+} from '../../domain/calendar.js';
+import {
   formatDateLong,
+  formatDateShort,
   formatMonthTitle,
   formatTimeRange,
-  getMonthGrid,
   toLocalDateString,
 } from '../../domain/shifts.js';
 import { escapeHtml, iconSvg } from '../icons.js';
 import { renderExceptionModal } from './shifts-view.js';
 
-function shiftClass(shiftType) {
-  if (shiftType === 'morning') return 'shift-morning';
-  if (shiftType === 'afternoon') return 'shift-afternoon';
-  if (shiftType === 'night') return 'shift-night';
-  if (shiftType === 'off') return 'shift-off';
-  return 'shift-custom';
+const FILTER_LABELS = [
+  { key: 'shifts', label: 'Turnos' },
+  { key: 'free', label: 'Días libres' },
+  { key: 'visits', label: 'Visitas' },
+  { key: 'school', label: 'Colegio' },
+  { key: 'soccer', label: 'Fútbol' },
+  { key: 'other', label: 'Otros eventos' },
+];
+
+function renderLegend(isOpen) {
+  return `
+    <div style="display:flex;flex-direction:column;gap:10px;">
+      <div class="card-header">
+        <span class="shift-metric-label">Identificación visual</span>
+        <button type="button" class="btn btn-outline btn-sm" id="btn-toggle-legend" aria-expanded="${isOpen ? 'true' : 'false'}">
+          ${isOpen ? 'Ocultar leyenda' : 'Mostrar leyenda'}
+        </button>
+      </div>
+      ${
+        isOpen
+          ? `
+            <div class="calendar-legend" id="calendar-legend-box" aria-label="Leyenda de colores y eventos">
+              <span class="ev-pill event-shift-morning">${iconSvg('sun', 14)} Mañana</span>
+              <span class="ev-pill event-shift-afternoon">${iconSvg('sunset', 14)} Tarde</span>
+              <span class="ev-pill event-shift-night">${iconSvg('moon', 14)} Noche</span>
+              <span class="ev-pill event-free">${iconSvg('leaf', 14)} Día libre</span>
+              <span class="ev-pill event-visit-proposed">${iconSvg('visits', 14)} Visita propuesta</span>
+              <span class="ev-pill event-visit-confirmed">${iconSvg('check', 14)} Visita confirmada</span>
+              <span class="ev-pill event-school">${iconSvg('school', 14)} Colegio</span>
+              <span class="ev-pill event-training">${iconSvg('soccer', 14)} Entrenamiento</span>
+              <span class="ev-pill event-match">${iconSvg('trophy', 14)} Partido</span>
+              <span class="exception-tag">● Excepción de turno</span>
+            </div>
+          `
+          : ''
+      }
+    </div>
+  `;
+}
+
+function renderEventCardButton(ev) {
+  return `
+    <button
+      type="button"
+      class="event-card-btn ${ev.colorClass}"
+      data-open-event="${escapeHtml(ev.id)}"
+    >
+      <span class="event-card-left">
+        ${iconSvg(ev.icon, 18)}
+        <span>
+          <span class="event-card-title">${escapeHtml(ev.title)}</span>
+          <span class="event-card-sub">${escapeHtml(ev.timeText)}</span>
+        </span>
+      </span>
+      <span style="display:flex;align-items:center;gap:6px;">
+        ${ev.hasException ? `<span class="exception-tag">Excepción</span>` : ''}
+        <span aria-hidden="true">›</span>
+      </span>
+    </button>
+  `;
+}
+
+function renderEventDetailModal(event, selectedDate) {
+  if (!event) return '';
+  const m = event.meta || {};
+  let rowsHtml = '';
+  let actionHtml = '';
+
+  if (event.source === 'shifts') {
+    if (m.isWorkDay) {
+      rowsHtml = `
+        <div class="info-row">
+          <span class="info-key">Tipo de turno</span>
+          <span class="info-val">${escapeHtml(event.title)}</span>
+        </div>
+        <div class="info-row">
+          <span class="info-key">Hora de inicio</span>
+          <span class="info-val">${escapeHtml(event.startTime || '—')}</span>
+        </div>
+        <div class="info-row">
+          <span class="info-key">Hora de término</span>
+          <span class="info-val">${escapeHtml(event.endTime || '—')}${event.crossesMidnight ? ' (al día siguiente)' : ''}</span>
+        </div>
+        <div class="info-row">
+          <span class="info-key">Ciclo 6×2</span>
+          <span class="info-val">Día ${m.cycleDay} de 8</span>
+        </div>
+        ${
+          event.hasException
+            ? `
+              <div class="info-row">
+                <span class="info-key">Excepción aplicada</span>
+                <span class="info-val">${escapeHtml(m.exceptionKindLabel)} (original: ${escapeHtml(m.baseLabel)})</span>
+              </div>
+            `
+            : ''
+        }
+        ${
+          m.notes
+            ? `<div class="info-row"><span class="info-key">Observaciones</span><span class="info-val">${escapeHtml(m.notes)}</span></div>`
+            : ''
+        }
+      `;
+    } else {
+      const nextShift = m.nextWorkShift;
+      rowsHtml = `
+        <div class="info-row">
+          <span class="info-key">Estado</span>
+          <span class="info-val">Día libre (disponibilidad laboral; no crea visita)</span>
+        </div>
+        <div class="info-row">
+          <span class="info-key">Ciclo 6×2</span>
+          <span class="info-val">Día ${m.cycleDay} de 8</span>
+        </div>
+        <div class="info-row">
+          <span class="info-key">Próximo turno programado</span>
+          <span class="info-val">${
+            nextShift
+              ? `${escapeHtml(formatDateShort(nextShift.date))} · ${escapeHtml(nextShift.effective.label)} (${escapeHtml(
+                  formatTimeRange(nextShift.effective.startTime, nextShift.effective.endTime, nextShift.effective.shiftType)
+                )})`
+              : 'Sin turno próximo calculado'
+          }</span>
+        </div>
+        ${
+          event.hasException
+            ? `<div class="info-row"><span class="info-key">Motivo excepción</span><span class="info-val">${escapeHtml(m.exceptionKindLabel)} (original: ${escapeHtml(m.baseLabel)})</span></div>`
+            : ''
+        }
+      `;
+    }
+    actionHtml = `
+      <button type="button" class="btn btn-primary btn-block" data-open-exception="${escapeHtml(selectedDate)}">
+        ${event.hasException ? 'Editar o quitar excepción de este turno' : 'Modificar este día en Mis turnos'}
+      </button>
+    `;
+  } else if (event.source === 'visits') {
+    rowsHtml = `
+      <div class="info-row">
+        <span class="info-key">Fecha</span>
+        <span class="info-val">${escapeHtml(formatDateLong(event.date))}</span>
+      </div>
+      <div class="info-row">
+        <span class="info-key">Horario</span>
+        <span class="info-val">${escapeHtml(event.timeText)}</span>
+      </div>
+      <div class="info-row">
+        <span class="info-key">Estado</span>
+        <span class="info-val">${escapeHtml(m.statusLabel)}</span>
+      </div>
+      ${
+        m.pickupLocation
+          ? `<div class="info-row"><span class="info-key">Lugar de retiro</span><span class="info-val">${escapeHtml(m.pickupLocation)}</span></div>`
+          : ''
+      }
+      ${
+        m.dropoffLocation
+          ? `<div class="info-row"><span class="info-key">Lugar de entrega</span><span class="info-val">${escapeHtml(m.dropoffLocation)}</span></div>`
+          : ''
+      }
+      ${
+        m.notes
+          ? `<div class="info-row"><span class="info-key">Observaciones</span><span class="info-val">${escapeHtml(m.notes)}</span></div>`
+          : ''
+      }
+    `;
+  } else if (event.filterCategory === 'soccer') {
+    rowsHtml = `
+      <div class="info-row">
+        <span class="info-key">Tipo de actividad</span>
+        <span class="info-val">${escapeHtml(m.activityTypeLabel)}</span>
+      </div>
+      <div class="info-row">
+        <span class="info-key">Horario</span>
+        <span class="info-val">${escapeHtml(event.timeText)}</span>
+      </div>
+      ${
+        m.location
+          ? `<div class="info-row"><span class="info-key">Ubicación</span><span class="info-val">${escapeHtml(m.location)}</span></div>`
+          : ''
+      }
+      ${
+        m.notes
+          ? `<div class="info-row"><span class="info-key">Observaciones</span><span class="info-val">${escapeHtml(m.notes)}</span></div>`
+          : ''
+      }
+    `;
+  } else if (event.filterCategory === 'school') {
+    rowsHtml = `
+      <div class="info-row">
+        <span class="info-key">Actividad escolar</span>
+        <span class="info-val">${escapeHtml(m.activityTypeLabel)}</span>
+      </div>
+      <div class="info-row">
+        <span class="info-key">Horario</span>
+        <span class="info-val">${escapeHtml(event.timeText)}</span>
+      </div>
+      ${
+        m.location
+          ? `<div class="info-row"><span class="info-key">Lugar</span><span class="info-val">${escapeHtml(m.location)}</span></div>`
+          : ''
+      }
+      ${
+        m.pickupInfo
+          ? `<div class="info-row"><span class="info-key">Información del retiro</span><span class="info-val">${escapeHtml(m.pickupInfo)}</span></div>`
+          : ''
+      }
+      ${
+        m.notes
+          ? `<div class="info-row"><span class="info-key">Observaciones</span><span class="info-val">${escapeHtml(m.notes)}</span></div>`
+          : ''
+      }
+    `;
+  } else {
+    rowsHtml = `
+      <div class="info-row">
+        <span class="info-key">Horario</span>
+        <span class="info-val">${escapeHtml(event.timeText)}</span>
+      </div>
+      ${
+        m.location
+          ? `<div class="info-row"><span class="info-key">Ubicación</span><span class="info-val">${escapeHtml(m.location)}</span></div>`
+          : ''
+      }
+      ${
+        m.notes
+          ? `<div class="info-row"><span class="info-key">Observaciones</span><span class="info-val">${escapeHtml(m.notes)}</span></div>`
+          : ''
+      }
+    `;
+  }
+
+  return `
+    <div class="modal-backdrop" id="event-detail-backdrop" role="dialog" aria-modal="true" aria-labelledby="event-detail-title">
+      <div class="modal-card">
+        <div class="card-header">
+          <div style="display:flex;align-items:center;gap:10px;">
+            <span class="ev-pill ${event.colorClass}">${iconSvg(event.icon, 16)} ${escapeHtml(event.shortLabel)}</span>
+          </div>
+          <button type="button" class="icon-btn" id="btn-close-event-detail" aria-label="Cerrar detalle">✕</button>
+        </div>
+        <h2 id="event-detail-title" class="card-title">${escapeHtml(event.title)}</h2>
+        <p class="card-muted">${escapeHtml(formatDateLong(event.date))}</p>
+        <div class="info-list">${rowsHtml}</div>
+        ${actionHtml}
+      </div>
+    </div>
+  `;
+}
+
+function renderMonthView(year, month, selectedDate, todayStr, sources) {
+  const cells = getMonthCalendarData(year, month, sources);
+
+  return `
+    <div class="calendar-weekdays" aria-hidden="true">
+      <span>Lun</span><span>Mar</span><span>Mié</span><span>Jue</span><span>Vie</span><span>Sáb</span><span>Dom</span>
+    </div>
+
+    <div class="calendar-grid" role="grid" aria-label="${escapeHtml(formatMonthTitle(year, month))}">
+      ${cells
+        .map((cell) => {
+          const shiftEv = cell.events.find((e) => e.source === 'shifts') || null;
+          const primaryEv = shiftEv || cell.events[0] || null;
+          const cellClass = primaryEv ? primaryEv.colorClass : '';
+          const hasException = Boolean(shiftEv?.hasException);
+          const isToday = cell.date === todayStr;
+          const isSelected = cell.date === selectedDate;
+          const extraEvents = cell.events.filter((e) => e !== primaryEv);
+
+          return `
+            <button
+              type="button"
+              class="cal-cell ${cellClass} ${cell.inMonth ? '' : 'outside-month'} ${isToday ? 'is-today' : ''} ${isSelected ? 'is-selected' : ''}"
+              data-cal-date="${escapeHtml(cell.date)}"
+              aria-label="${escapeHtml(
+                `${cell.date}: ${cell.events.map((e) => e.title).join(', ') || 'Sin eventos'}`
+              )}"
+            >
+              ${hasException ? `<span class="cal-exception-dot" title="Turno con excepción"></span>` : ''}
+              <span class="cal-day-num">${cell.dayNumber}</span>
+              <span class="cal-shift-short">
+                ${primaryEv ? escapeHtml(primaryEv.shortLabel) : '—'}
+              </span>
+              <span class="cal-cell-dots">
+                ${extraEvents
+                  .slice(0, 3)
+                  .map((ev) => `<span class="cal-mini-dot ${ev.colorClass}" title="${escapeHtml(ev.title)}"></span>`)
+                  .join('')}
+                ${extraEvents.length > 0 ? `<span class="cal-multi-count">+${extraEvents.length}</span>` : ''}
+              </span>
+            </button>
+          `;
+        })
+        .join('')}
+    </div>
+  `;
+}
+
+function renderWeekView(selectedDate, todayStr, sources) {
+  const weekDays = getWeekCalendarData(selectedDate, sources);
+
+  return `
+    <div class="week-stack" data-calendar-week="true">
+      ${weekDays
+        .map((day) => {
+          const isToday = day.date === todayStr;
+          const isSelected = day.date === selectedDate;
+          return `
+            <article class="week-day-card ${isToday ? 'is-today' : ''} ${isSelected ? 'is-selected' : ''}" data-week-date="${escapeHtml(day.date)}">
+              <div class="week-day-header">
+                <button
+                  type="button"
+                  class="btn btn-outline btn-sm"
+                  data-cal-date="${escapeHtml(day.date)}"
+                  style="min-height:36px;padding:4px 12px;"
+                >
+                  ${escapeHtml(formatDateShort(day.date))}${isToday ? ' · Hoy' : ''}
+                </button>
+                <span class="field-hint">${day.events.length} evento${day.events.length === 1 ? '' : 's'}</span>
+              </div>
+
+              ${
+                day.events.length === 0
+                  ? `<p class="field-hint" style="margin:0;">Sin eventos visibles con los filtros actuales.</p>`
+                  : `<div class="shift-list">${day.events.map(renderEventCardButton).join('')}</div>`
+              }
+            </article>
+          `;
+        })
+        .join('')}
+    </div>
+  `;
+}
+
+function renderDayView(selectedDate, todayStr, sources) {
+  const { byDate } = getCalendarEventsForDates([selectedDate], sources);
+  const events = byDate.get(selectedDate) || [];
+  const laboral = events.filter((e) => e.group === 'laboral');
+  const familiar = events.filter((e) => e.group === 'familiar');
+
+  return `
+    <div class="week-stack" data-calendar-day="true">
+      <div class="card-header">
+        <div>
+          <span class="shift-metric-label">${selectedDate === todayStr ? 'Hoy' : 'Fecha seleccionada'}</span>
+          <h3 class="card-title" style="margin-top:4px;">${escapeHtml(formatDateLong(selectedDate))}</h3>
+        </div>
+        ${
+          sources.cycle
+            ? `<button type="button" class="btn btn-soft btn-sm" data-open-exception="${escapeHtml(selectedDate)}">Modificar turno del día</button>`
+            : ''
+        }
+      </div>
+
+      ${
+        events.length === 0
+          ? `
+            <div class="alert-box status-warning">
+              No hay eventos registrados para esta fecha con los filtros activos.
+            </div>
+          `
+          : `
+            ${
+              laboral.length > 0
+                ? `
+                  <p class="daily-group-label">Laboral (Mis turnos 6×2)</p>
+                  <div class="shift-list">${laboral.map(renderEventCardButton).join('')}</div>
+                `
+                : ''
+            }
+
+            ${
+              familiar.length > 0
+                ? `
+                  <p class="daily-group-label">Visitas y actividades familiares</p>
+                  <div class="shift-list">${familiar.map(renderEventCardButton).join('')}</div>
+                `
+                : `
+                  <p class="daily-group-label">Visitas y actividades familiares</p>
+                  <p class="field-hint" style="margin:0;">
+                    Sin visitas ni actividades escolares o deportivas registradas para esta fecha.
+                  </p>
+                `
+            }
+          `
+      }
+    </div>
+  `;
 }
 
 export function renderCalendarView(state, calendarUi = {}, exceptionUi = {}) {
   const todayStr = toLocalDateString();
   const [tYear, tMonth] = todayStr.split('-').map(Number);
 
+  const viewMode = calendarUi.viewMode || 'month'; // 'month' | 'week' | 'day'
   const year = calendarUi.year || tYear;
   const month = calendarUi.month || tMonth;
   const selectedDate = calendarUi.selectedDate || todayStr;
+  const filters = calendarUi.filters || DEFAULT_CALENDAR_FILTERS;
+  const legendOpen = calendarUi.legendOpen !== false;
 
   const cycle = state.shifts?.cycle || null;
   const exceptions = state.shifts?.exceptions || [];
-  const exMap = buildExceptionsMap(exceptions);
+  const visits = state.calendarSources?.visits || [];
+  const activities = state.calendarSources?.activities || [];
 
-  const cells = getMonthGrid(year, month);
-  const selectedInfo = cycle ? computeShiftForDate(selectedDate, cycle, exMap) : null;
+  const sources = { cycle, exceptions, visits, activities, filters };
+
+  const toolbarTitle =
+    viewMode === 'month'
+      ? formatMonthTitle(year, month)
+      : viewMode === 'week'
+      ? formatWeekRangeTitle(selectedDate)
+      : formatDateLong(selectedDate);
+
+  // Selected day detail panel (shown under Month and Week views)
+  const { byDate: selectedMap, allFiltered } = getCalendarEventsForDates([selectedDate], sources);
+  const selectedEvents = selectedMap.get(selectedDate) || [];
+  const activeEvent =
+    calendarUi.activeEventId
+      ? allFiltered.find((e) => e.id === calendarUi.activeEventId) ||
+        getCalendarEventsForDates([calendarUi.activeEventDate || selectedDate], sources).allFiltered.find(
+          (e) => e.id === calendarUi.activeEventId
+        ) ||
+        null
+      : null;
 
   return `
     <section class="content-area" data-view="calendario">
       <div class="page-header">
-        <span class="page-eyebrow">Calendario • Turnos 6×2</span>
+        <span class="page-eyebrow">Calendario general</span>
         <h1 class="page-title">Calendario</h1>
         <p class="page-lead">
-          Visualiza tus turnos laborales y días libres por mes. Puedes navegar a meses anteriores o futuros sin alterar tu ciclo.
+          Visualiza tus turnos 6×2, días libres, visitas y actividades en un solo lugar.
         </p>
       </div>
 
       ${
         !cycle
           ? `
-            <article class="card empty-state-card">
-              <div class="empty-state-icon">${iconSvg('calendar', 30)}</div>
-              <h2 class="empty-state-title">Configura tu ciclo para ver tus turnos en el calendario</h2>
-              <p class="empty-state-desc">
-                Una vez configurado tu ciclo 6×2 en Mis turnos, cada día aparecerá automáticamente con su color y horario.
-              </p>
-              <button type="button" class="btn btn-primary" data-nav="turnos">
-                Configurar Mis turnos 6×2
-              </button>
-            </article>
-          `
-          : `
-            <article class="card">
-              <div class="calendar-toolbar">
-                <button type="button" class="btn btn-outline btn-sm" id="btn-cal-prev">← Anterior</button>
-                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-                  <h2 class="calendar-month-title">${escapeHtml(formatMonthTitle(year, month))}</h2>
-                  <button type="button" class="btn btn-soft btn-sm" id="btn-cal-today">Hoy</button>
+            <article class="card card-soft">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Turnos 6×2 aún sin configurar</h2>
+                  <p class="card-muted">Configura tu ciclo en Mis turnos para ver tus jornadas y descansos automáticamente aquí.</p>
                 </div>
-                <button type="button" class="btn btn-outline btn-sm" id="btn-cal-next">Siguiente →</button>
-              </div>
-
-              <div class="calendar-legend" aria-label="Leyenda de colores">
-                <span class="shift-badge shift-morning">Mañana</span>
-                <span class="shift-badge shift-afternoon">Tarde</span>
-                <span class="shift-badge shift-night">Noche</span>
-                <span class="shift-badge shift-off">Libre</span>
-                <span class="exception-tag">● Excepción</span>
-              </div>
-
-              <div class="calendar-weekdays" aria-hidden="true">
-                <span>Lun</span>
-                <span>Mar</span>
-                <span>Mié</span>
-                <span>Jue</span>
-                <span>Vie</span>
-                <span>Sáb</span>
-                <span>Dom</span>
-              </div>
-
-              <div class="calendar-grid" role="grid" aria-label="${escapeHtml(formatMonthTitle(year, month))}">
-                ${cells
-                  .map((cell) => {
-                    const info = computeShiftForDate(cell.date, cycle, exMap);
-                    const cls = shiftClass(info.effective.shiftType);
-                    const isToday = cell.date === todayStr;
-                    const isSelected = cell.date === selectedDate;
-                    return `
-                      <button
-                        type="button"
-                        class="cal-cell ${cls} ${cell.inMonth ? '' : 'outside-month'} ${isToday ? 'is-today' : ''} ${isSelected ? 'is-selected' : ''}"
-                        data-cal-date="${escapeHtml(cell.date)}"
-                        aria-label="${escapeHtml(`${cell.date}: ${info.effective.label}`)}"
-                      >
-                        ${info.hasException ? `<span class="cal-exception-dot" title="Día con excepción"></span>` : ''}
-                        <span class="cal-day-num">${cell.dayNumber}</span>
-                        <span class="cal-shift-short">${escapeHtml(info.effective.label)}</span>
-                      </button>
-                    `;
-                  })
-                  .join('')}
+                <button type="button" class="btn btn-primary btn-sm" data-nav="turnos">
+                  Configurar Mis turnos
+                </button>
               </div>
             </article>
-
-            ${
-              selectedInfo
-                ? `
-                  <article class="card" id="calendar-day-detail">
-                    <div class="card-header">
-                      <div>
-                        <span class="shift-metric-label">Detalle del día seleccionado</span>
-                        <h2 class="card-title" style="margin-top:4px;">${escapeHtml(formatDateLong(selectedDate))}</h2>
-                      </div>
-                      <span class="shift-badge ${shiftClass(selectedInfo.effective.shiftType)}">
-                        ${escapeHtml(selectedInfo.effective.label)}
-                      </span>
-                    </div>
-
-                    <div class="info-list">
-                      <div class="info-row">
-                        <span class="info-key">Horario</span>
-                        <span class="info-val">${escapeHtml(
-                          formatTimeRange(
-                            selectedInfo.effective.startTime,
-                            selectedInfo.effective.endTime,
-                            selectedInfo.effective.shiftType
-                          )
-                        )}</span>
-                      </div>
-                      <div class="info-row">
-                        <span class="info-key">Posición en ciclo 6×2</span>
-                        <span class="info-val">Día ${selectedInfo.cycleDay} de 8</span>
-                      </div>
-                      ${
-                        selectedInfo.hasException
-                          ? `
-                            <div class="info-row">
-                              <span class="info-key">Excepción aplicada</span>
-                              <span class="info-val">
-                                ${escapeHtml(selectedInfo.effective.exceptionKindLabel)} (original: ${escapeHtml(selectedInfo.base.label)})
-                              </span>
-                            </div>
-                          `
-                          : ''
-                      }
-                    </div>
-
-                    <div style="display:flex;gap:10px;flex-wrap:wrap;">
-                      <button type="button" class="btn btn-primary btn-sm" data-open-exception="${escapeHtml(selectedDate)}">
-                        ${selectedInfo.hasException ? 'Editar / quitar excepción' : 'Modificar este día'}
-                      </button>
-                      <button type="button" class="btn btn-soft btn-sm" data-nav="turnos">
-                        Ir a Mis turnos
-                      </button>
-                    </div>
-
-                    <p class="field-hint">
-                      Nota: Los días libres muestran disponibilidad laboral únicamente y no generan visitas automáticamente.
-                    </p>
-                  </article>
-                `
-                : ''
-            }
           `
+          : ''
       }
 
+      <article class="card">
+        <div class="cal-mode-tabs" role="tablist" aria-label="Modalidades del calendario">
+          <button type="button" class="cal-mode-tab ${viewMode === 'month' ? 'active' : ''}" data-cal-mode="month">Mes</button>
+          <button type="button" class="cal-mode-tab ${viewMode === 'week' ? 'active' : ''}" data-cal-mode="week">Semana</button>
+          <button type="button" class="cal-mode-tab ${viewMode === 'day' ? 'active' : ''}" data-cal-mode="day">Día</button>
+        </div>
+
+        <div class="calendar-toolbar">
+          <button type="button" class="btn btn-outline btn-sm" id="btn-cal-prev">← Anterior</button>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:center;">
+            <h2 class="calendar-month-title">${escapeHtml(toolbarTitle)}</h2>
+            <button type="button" class="btn btn-soft btn-sm" id="btn-cal-today">Hoy</button>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" id="btn-cal-next">Siguiente →</button>
+        </div>
+
+        <div class="cal-filter-row" aria-label="Filtros por categoría">
+          ${FILTER_LABELS.map((f) => {
+            const active = filters[f.key] !== false;
+            return `
+              <button
+                type="button"
+                class="cal-filter-chip ${active ? 'active' : ''}"
+                data-cal-filter="${f.key}"
+                aria-pressed="${active ? 'true' : 'false'}"
+              >
+                ${escapeHtml(f.label)}
+              </button>
+            `;
+          }).join('')}
+        </div>
+
+        ${renderLegend(legendOpen)}
+
+        ${
+          viewMode === 'month'
+            ? renderMonthView(year, month, selectedDate, todayStr, sources)
+            : viewMode === 'week'
+            ? renderWeekView(selectedDate, todayStr, sources)
+            : renderDayView(selectedDate, todayStr, sources)
+        }
+      </article>
+
+      ${
+        viewMode !== 'day'
+          ? `
+            <article class="card" id="calendar-day-detail">
+              <div class="card-header">
+                <div>
+                  <span class="shift-metric-label">Detalle del día</span>
+                  <h2 class="card-title" style="margin-top:4px;">${escapeHtml(formatDateLong(selectedDate))}</h2>
+                </div>
+                ${
+                  cycle
+                    ? `<button type="button" class="btn btn-soft btn-sm" data-open-exception="${escapeHtml(selectedDate)}">Modificar turno</button>`
+                    : ''
+                }
+              </div>
+
+              ${
+                selectedEvents.length === 0
+                  ? `<p class="card-muted">No hay eventos visibles para esta fecha.</p>`
+                  : `<div class="shift-list">${selectedEvents.map(renderEventCardButton).join('')}</div>`
+              }
+
+              <p class="field-hint" style="margin:0;">
+                Regla: los días libres solo indican disponibilidad laboral y nunca generan visitas automáticamente.
+              </p>
+            </article>
+          `
+          : ''
+      }
+
+      ${renderEventDetailModal(activeEvent, selectedDate)}
       ${renderExceptionModal(exceptionUi, cycle)}
     </section>
   `;

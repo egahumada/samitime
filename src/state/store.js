@@ -19,6 +19,11 @@ const initialState = {
     cycle: null,
     exceptions: [],
   },
+  calendarSources: {
+    loaded: false,
+    visits: [],
+    activities: [],
+  },
   pwa: {
     canInstall: false,
     isStandalone: false,
