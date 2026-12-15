@@ -1,4 +1,5 @@
 import { CALENDAR_FILTER_KEYS, DEFAULT_CALENDAR_FILTERS } from '../domain/calendar.js';
+import { getVisitsWorkspaceData } from './visits-db.js';
 
 const FILTER_STORAGE_KEY = 'samitime.calendar.filters';
 const LEGEND_STORAGE_KEY = 'samitime.calendar.legendOpen';
@@ -49,14 +50,21 @@ export function saveLegendOpenPreference(open) {
 
 /**
  * Punto único de integración de fuentes externas para el Calendario General.
- * En Etapa 3:
- * - Turnos y excepciones provienen de Supabase (Etapa 2).
- * - Visitas y actividades escolares/deportivas se consultarán desde sus módulos
- *   en etapas posteriores, sin inventar datos ficticios ni duplicar tablas.
+ * Consulta las visitas reales desde Supabase (Etapa 4) y deja preparadas
+ * las actividades escolares/deportivas para etapas posteriores.
  */
-export async function fetchExternalCalendarSources(_session) {
+export async function fetchExternalCalendarSources(session, { householdId = null } = {}) {
+  let visits = [];
+  if (session?.access_token) {
+    try {
+      const data = await getVisitsWorkspaceData(session, { householdId });
+      visits = data.visits || [];
+    } catch {
+      visits = [];
+    }
+  }
   return {
-    visits: [],
+    visits,
     activities: [],
   };
 }

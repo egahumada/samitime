@@ -22,7 +22,20 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
     audit_logs: [],
     shift_cycles: [],
     shift_exceptions: [],
+    visits: [],
+    visit_versions: [],
+    visit_events: [],
   };
+
+  function addHouseholdMember(householdId, userId, role = 'member') {
+    db.household_members.push({
+      id: crypto.randomUUID(),
+      household_id: householdId,
+      user_id: userId,
+      role,
+      status: 'active',
+    });
+  }
 
   function seedUser({ id, email, password, fullName = '', householdName = 'Mi espacio personal' }) {
     const uid = id || crypto.randomUUID();
@@ -416,6 +429,125 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
           return;
         }
       }
+
+      if (table === 'visits') {
+        if (req.method === 'GET') {
+          const eqHh = url.searchParams.get('household_id')?.replace(/^eq\./, '');
+          const rows = db.visits.filter(
+            (v) => isHouseholdMember(v.household_id, uid) && (!eqHh || v.household_id === eqHh)
+          );
+          sendJson(res, 200, rows);
+          return;
+        }
+        if (req.method === 'POST') {
+          const body = await readBody(req);
+          if (!isHouseholdMember(body.household_id, uid) || body.created_by !== uid) {
+            sendJson(res, 403, { message: 'new row violates row-level security policy for table "visits"' });
+            return;
+          }
+          if (body.confirmation_origin === 'digital') {
+            sendJson(res, 400, { message: 'Una visita recién creada no puede confirmarse digitalmente.' });
+            return;
+          }
+          const row = {
+            id: crypto.randomUUID(),
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+            notes: '',
+            cancellation_reason: '',
+            ...body,
+          };
+          db.visits.push(row);
+          sendJson(res, 201, [row]);
+          return;
+        }
+        if (req.method === 'PATCH') {
+          const eqId = url.searchParams.get('id')?.replace(/^eq\./, '');
+          const body = await readBody(req);
+          const target = db.visits.find((v) => v.id === eqId && isHouseholdMember(v.household_id, uid));
+          if (!target) {
+            sendJson(res, 200, []);
+            return;
+          }
+          if (target.status === 'confirmed' && body.status === 'confirmed') {
+            if (
+              (body.visit_date && body.visit_date !== target.visit_date) ||
+              (body.start_time && body.start_time !== target.start_time) ||
+              (body.end_time && body.end_time !== target.end_time)
+            ) {
+              sendJson(res, 400, {
+                message: 'Una visita confirmada no puede modificarse directamente sin una solicitud de cambio.',
+              });
+              return;
+            }
+          }
+          if (body.status === 'confirmed' && body.confirmation_origin === 'digital') {
+            const curVer = [...db.visit_versions]
+              .filter((vv) => vv.visit_id === target.id && vv.version_number === target.current_version_number)
+              .pop();
+            const proposer = curVer?.proposed_by || target.created_by;
+            if (body.confirmed_by !== uid || proposer === uid) {
+              sendJson(res, 403, {
+                message: 'No puedes confirmar digitalmente en nombre de otro o tu propia propuesta.',
+              });
+              return;
+            }
+          }
+          Object.assign(target, body, { updated_at: new Date().toISOString() });
+          sendJson(res, 200, [target]);
+          return;
+        }
+        if (req.method === 'DELETE') {
+          sendJson(res, 403, { message: 'permission denied for table visits (DELETE disabled)' });
+          return;
+        }
+      }
+
+      if (table === 'visit_versions') {
+        if (req.method === 'GET') {
+          const eqHh = url.searchParams.get('household_id')?.replace(/^eq\./, '');
+          const rows = db.visit_versions.filter(
+            (vv) => isHouseholdMember(vv.household_id, uid) && (!eqHh || vv.household_id === eqHh)
+          );
+          sendJson(res, 200, rows);
+          return;
+        }
+        if (req.method === 'POST') {
+          const body = await readBody(req);
+          const parent = db.visits.find((v) => v.id === body.visit_id);
+          if (!parent || !isHouseholdMember(parent.household_id, uid) || body.proposed_by !== uid) {
+            sendJson(res, 403, { message: 'new row violates row-level security policy for table "visit_versions"' });
+            return;
+          }
+          const row = { id: crypto.randomUUID(), created_at: new Date().toISOString(), ...body };
+          db.visit_versions.push(row);
+          sendJson(res, 201, [row]);
+          return;
+        }
+      }
+
+      if (table === 'visit_events') {
+        if (req.method === 'GET') {
+          const eqHh = url.searchParams.get('household_id')?.replace(/^eq\./, '');
+          const rows = db.visit_events.filter(
+            (ev) => isHouseholdMember(ev.household_id, uid) && (!eqHh || ev.household_id === eqHh)
+          );
+          sendJson(res, 200, rows);
+          return;
+        }
+        if (req.method === 'POST') {
+          const body = await readBody(req);
+          const parent = db.visits.find((v) => v.id === body.visit_id);
+          if (!parent || !isHouseholdMember(parent.household_id, uid) || body.actor_id !== uid) {
+            sendJson(res, 403, { message: 'new row violates row-level security policy for table "visit_events"' });
+            return;
+          }
+          const row = { id: crypto.randomUUID(), created_at: new Date().toISOString(), ...body };
+          db.visit_events.push(row);
+          sendJson(res, 201, [row]);
+          return;
+        }
+      }
     }
 
     sendJson(res, 404, { message: 'Not found' });
@@ -428,6 +560,7 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
         url: `http://127.0.0.1:${addr.port}`,
         anonKey: ANON_KEY,
         seedUser,
+        addHouseholdMember,
         db,
         close: () => new Promise((done) => server.close(done)),
       });

@@ -73,3 +73,21 @@ test('Etapa 2 SQL defines shift_cycles and shift_exceptions with strict user_id 
   assert.match(rlsTest2, /shift_exceptions/);
   assert.match(rlsTest2, /rollback;/i);
 });
+
+test('Etapa 4 SQL defines visits, visit_versions, visit_events with immutability and strict RLS', () => {
+  const sql4 = fs.readFileSync(path.join(ROOT, 'supabase/005_etapa4_visits.sql'), 'utf8');
+  const lower4 = sql4.toLowerCase();
+
+  for (const tbl of ['public.visits', 'public.visit_versions', 'public.visit_events']) {
+    assert.ok(lower4.includes(`create table if not exists ${tbl}`), `Missing table ${tbl}`);
+    assert.ok(lower4.includes(`alter table ${tbl} enable row level security`), `RLS not enabled on ${tbl}`);
+  }
+  assert.match(lower4, /revoke all on public\.visits, public\.visit_versions, public\.visit_events from anon/);
+  assert.equal(/grant .*delete.* on public\.visits/i.test(sql4), false, 'DELETE must not be granted on visits');
+  assert.match(lower4, /enforce_visit_integrity/);
+  assert.match(lower4, /is_household_member/);
+
+  const rlsTest4 = fs.readFileSync(path.join(ROOT, 'supabase/006_etapa4_visits_rls_test.sql'), 'utf8');
+  assert.match(rlsTest4, /public\.visits/);
+  assert.match(rlsTest4, /rollback;/i);
+});

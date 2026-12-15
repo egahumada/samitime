@@ -60,6 +60,14 @@ export function renderHomeView(state) {
   const summary = state.shifts?.cycle
     ? getShiftsSummary(todayStr, state.shifts.cycle, state.shifts.exceptions)
     : null;
+  const visitsList = state.visits?.items || [];
+  const confirmedUpcoming = visitsList.filter((v) => v.status === 'confirmed' && v.visit_date >= todayStr);
+  const pendingVisits = visitsList.filter((v) => v.status === 'proposed' || v.status === 'change_requested');
+  const visitsSubText = confirmedUpcoming.length
+    ? `Próxima: ${formatDateShort(confirmedUpcoming[0].visit_date)}`
+    : pendingVisits.length
+    ? `${pendingVisits.length} propuesta${pendingVisits.length === 1 ? '' : 's'} pendiente${pendingVisits.length === 1 ? '' : 's'}`
+    : 'Propuestas y acuerdos';
 
   const sami = getSamiPoseAndMessage(summary);
 
@@ -142,7 +150,7 @@ export function renderHomeView(state) {
             <span class="action-tile-icon">${iconSvg('visits', 24)}</span>
             <span>
               <span class="action-tile-title">Visitas</span>
-              <span class="action-tile-sub">Estado vacío • Etapa futura</span>
+              <span class="action-tile-sub">${escapeHtml(visitsSubText)}</span>
             </span>
           </button>
         </div>

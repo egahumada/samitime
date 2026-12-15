@@ -161,6 +161,14 @@ export function normalizeVisitToCalendarEvent(visit) {
   const rawStatus = String(visit.status || 'proposed').toLowerCase();
   const statusMeta = VISIT_STATUS_META[rawStatus] || VISIT_STATUS_META.proposed;
   const visitId = visit.id || `${visit.visit_date}-${visit.start_time || 'all'}`;
+  const pickupPlace = visit.pickup_place || visit.pickup_location || '';
+  const dropoffPlace = visit.dropoff_place || visit.dropoff_location || '';
+  const originLabel =
+    visit.confirmation_origin === 'external'
+      ? 'Confirmada (acuerdo externo)'
+      : visit.confirmation_origin === 'digital'
+      ? 'Confirmada (digital)'
+      : statusMeta.label;
 
   return {
     id: `visit:${visitId}`,
@@ -168,7 +176,9 @@ export function normalizeVisitToCalendarEvent(visit) {
     group: 'familiar',
     filterCategory: 'visits',
     date: visit.visit_date,
-    title: visit.title || (statusMeta.isConfirmed ? 'Visita con Samuel' : `Visita (${statusMeta.label})`),
+    title:
+      visit.title ||
+      (statusMeta.isConfirmed ? 'Visita con Samuel' : `Visita (${statusMeta.label})`),
     shortLabel: statusMeta.isConfirmed ? 'Visita' : statusMeta.label,
     startTime: visit.start_time || '',
     endTime: visit.end_time || '',
@@ -176,16 +186,21 @@ export function normalizeVisitToCalendarEvent(visit) {
       visit.start_time && visit.end_time
         ? `${visit.start_time}–${visit.end_time}`
         : visit.start_time || 'Horario por definir',
-    crossesMidnight: false,
+    crossesMidnight:
+      Boolean(visit.start_time && visit.end_time && visit.end_time < visit.start_time),
     colorClass: statusMeta.badgeClass,
     icon: statusMeta.isConfirmed ? 'check' : 'visits',
     hasException: false,
     meta: {
+      visitId: visit.id || null,
       status: statusMeta.id,
-      statusLabel: statusMeta.label,
+      statusLabel: originLabel,
       isConfirmed: statusMeta.isConfirmed,
-      pickupLocation: visit.pickup_location || '',
-      dropoffLocation: visit.dropoff_location || '',
+      confirmationOrigin: visit.confirmation_origin || null,
+      pickupLocation: pickupPlace,
+      dropoffLocation: dropoffPlace,
+      pickupBy: visit.pickup_by || '',
+      dropoffBy: visit.dropoff_by || '',
       notes: visit.notes || '',
     },
   };
@@ -265,6 +280,9 @@ export function getCalendarEventsForDates(
   }
 
   for (const v of visits || []) {
+    const status = String(v?.status || '').toLowerCase();
+    // Rejected and cancelled visits must not show as active calendar visits
+    if (status === 'rejected' || status === 'cancelled') continue;
     const ev = normalizeVisitToCalendarEvent(v);
     if (ev && dateSet.has(ev.date)) all.push(ev);
   }

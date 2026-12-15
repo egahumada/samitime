@@ -102,7 +102,7 @@ async function runDesktopAndAndroidSuite(appUrl, mock) {
     await page.waitForSelector('[data-view="calendario"]');
 
     await page.click('.sidebar-rail [data-nav="visitas"]');
-    await page.waitForSelector('[data-empty-module="visitas"]');
+    await page.waitForSelector('[data-view="visitas"]');
 
     await page.click('.sidebar-rail [data-nav="turnos"]');
     await page.waitForSelector('[data-view="turnos"]');
@@ -195,7 +195,7 @@ async function runDesktopAndAndroidSuite(appUrl, mock) {
 
     // Navigate using mobile bottom nav
     await androidPage.click('.bottom-nav [data-nav="visitas"]');
-    await androidPage.waitForSelector('[data-empty-module="visitas"]');
+    await androidPage.waitForSelector('[data-view="visitas"]');
     await androidCtx.close();
   } finally {
     await browser.close();

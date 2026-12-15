@@ -146,9 +146,11 @@ async function runStage3DesktopAndAndroid(appUrl, mock) {
     );
     await page.click('#btn-theme-toggle');
 
-    // Confirm Visitas module stays empty (zero auto-created visits from free days)
+    // Confirm Visitas module stays without auto-created visits from free days
     await page.click('.sidebar-rail [data-nav="visitas"]');
-    await page.waitForSelector('[data-empty-module="visitas"]');
+    await page.waitForSelector('[data-view="visitas"]');
+    const visitsText = await page.textContent('#card-next-confirmed-visit');
+    assert.match(visitsText, /Sin confirmar aún/i);
 
     assert.deepEqual(errors, []);
     await ctx.close();

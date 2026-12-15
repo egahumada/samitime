@@ -135,11 +135,11 @@ async function runStage2Desktop(appUrl, mock) {
     const afterNavDots = await page.locator('.cal-exception-dot').count();
     assert.equal(afterNavDots, 1);
 
-    // Verify Visitas remains untouched (no auto-created visits)
+    // Verify Visitas remains clean (no auto-created visits)
     await page.click('.sidebar-rail [data-nav="visitas"]');
-    await page.waitForSelector('[data-empty-module="visitas"]');
+    await page.waitForSelector('[data-view="visitas"]');
     const visitsText = await page.textContent('[data-view="visitas"]');
-    assert.match(visitsText, /no crea visitas automáticamente/i);
+    assert.match(visitsText, /no crean visitas automáticamente/i);
 
     await ctx1.close();
 

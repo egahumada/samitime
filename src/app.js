@@ -40,13 +40,29 @@ import {
   saveCalendarFilters,
   saveLegendOpenPreference,
 } from './services/calendar-sources.js';
+import {
+  acceptProposalDigital,
+  cancelVisit,
+  createVisitProposal,
+  getVisitsWorkspaceData,
+  registerExternalAgreement,
+  rejectProposal,
+  requestVisitChange,
+  sendDraftProposal,
+} from './services/visits-db.js';
+import {
+  buildVisitShareText,
+  calculateVisitDuration,
+  resolvePlaceValue,
+  resolveTransferPerson,
+} from './domain/visits.js';
 import { renderBottomNav, renderSidebar, renderTopBar } from './ui/components/navigation.js';
 import { showToast } from './ui/components/toast.js';
 import { renderAuthView } from './ui/views/auth-view.js';
 import { renderHomeView } from './ui/views/home-view.js';
 import { renderShiftsView } from './ui/views/shifts-view.js';
 import { renderCalendarView } from './ui/views/calendar-view.js';
-import { renderEmptyVisitsView } from './ui/views/empty-modules-view.js';
+import { renderVisitsView } from './ui/views/visits-view.js';
 import { renderSettingsView } from './ui/views/settings-view.js';
 
 const VALID_ROUTES = new Set(['inicio', 'calendario', 'visitas', 'turnos', 'configuracion']);
@@ -93,6 +109,15 @@ let shiftsUiState = {
 
 let calendarUiState = createDefaultCalendarUi();
 
+let visitsUiState = {
+  busy: false,
+  formMode: null, // 'proposal' | 'external' | 'change'
+  formDraft: null,
+  detailVisitId: null,
+  shareVisitId: null,
+  historyFilter: 'all',
+};
+
 function getRouteFromHash() {
   const raw = (window.location.hash || '').replace(/^#\/?/, '').trim();
   return VALID_ROUTES.has(raw) ? raw : 'inicio';
@@ -106,22 +131,38 @@ function navigateTo(route) {
   setState({ route: target });
 }
 
-async function loadUserShifts(session) {
+async function loadUserShifts(session, householdId = null) {
   try {
-    const [cycle, exceptions, extSources] = await Promise.all([
+    const [cycle, exceptions, visitsData] = await Promise.all([
       getActiveShiftCycle(session),
       getShiftExceptions(session),
-      fetchExternalCalendarSources(session),
+      getVisitsWorkspaceData(session, { householdId }).catch(() => ({
+        visits: [],
+        versionsByVisit: {},
+        eventsByVisit: {},
+        actorNames: {},
+      })),
     ]);
+    const extSources = await fetchExternalCalendarSources(session, { householdId }).catch(() => ({
+      visits: [],
+      activities: [],
+    }));
     setState({
       shifts: {
         loaded: true,
         cycle,
         exceptions,
       },
+      visits: {
+        loaded: true,
+        items: visitsData.visits || [],
+        versionsByVisit: visitsData.versionsByVisit || {},
+        eventsByVisit: visitsData.eventsByVisit || {},
+        actorNames: visitsData.actorNames || {},
+      },
       calendarSources: {
         loaded: true,
-        visits: extSources.visits || [],
+        visits: visitsData.visits || extSources.visits || [],
         activities: extSources.activities || [],
       },
     });
@@ -132,6 +173,13 @@ async function loadUserShifts(session) {
         cycle: null,
         exceptions: [],
       },
+      visits: {
+        loaded: true,
+        items: [],
+        versionsByVisit: {},
+        eventsByVisit: {},
+        actorNames: {},
+      },
       calendarSources: {
         loaded: true,
         visits: [],
@@ -139,6 +187,26 @@ async function loadUserShifts(session) {
       },
     });
   }
+}
+
+async function refreshVisitsState() {
+  const { session, households } = getState();
+  if (!session?.access_token) return;
+  const householdId = households?.[0]?.id || null;
+  const visitsData = await getVisitsWorkspaceData(session, { householdId });
+  setState({
+    visits: {
+      loaded: true,
+      items: visitsData.visits || [],
+      versionsByVisit: visitsData.versionsByVisit || {},
+      eventsByVisit: visitsData.eventsByVisit || {},
+      actorNames: visitsData.actorNames || {},
+    },
+    calendarSources: {
+      ...getState().calendarSources,
+      visits: visitsData.visits || [],
+    },
+  });
 }
 
 async function hydrateAuthenticatedUser(session) {
@@ -155,7 +223,7 @@ async function hydrateAuthenticatedUser(session) {
       households,
       activeMode: profile?.active_mode || 'individual',
     });
-    await loadUserShifts(session);
+    await loadUserShifts(session, households?.[0]?.id || null);
   } catch (err) {
     setState({
       session,
@@ -214,7 +282,7 @@ function render(state) {
   } else if (state.route === 'calendario') {
     viewHtml = renderCalendarView(state, calendarUiState, shiftsUiState);
   } else if (state.route === 'visitas') {
-    viewHtml = renderEmptyVisitsView();
+    viewHtml = renderVisitsView(state, visitsUiState);
   } else if (state.route === 'configuracion') {
     viewHtml = renderSettingsView(state);
   } else {
@@ -522,11 +590,21 @@ function bindEvents() {
       formNotes: null,
     };
     calendarUiState = createDefaultCalendarUi();
+    visitsUiState = {
+      busy: false,
+      formMode: null,
+      formDraft: null,
+      detailVisitId: null,
+      shareVisitId: null,
+      historyFilter: 'all',
+    };
     setState({
       session: null,
       profile: null,
       households: [],
       shifts: { loaded: false, cycle: null, exceptions: [] },
+      visits: { loaded: false, items: [], versionsByVisit: {}, eventsByVisit: {}, actorNames: {} },
+      calendarSources: { loaded: false, visits: [], activities: [] },
       recoveryMode: false,
       route: 'inicio',
     });
@@ -535,6 +613,7 @@ function bindEvents() {
   });
 
   bindShiftsAndCalendarEvents();
+  bindVisitsEvents();
 }
 
 function readCycleDraftFromForm() {
@@ -920,6 +999,331 @@ function bindShiftsAndCalendarEvents() {
       calendarUiState = { ...calendarUiState, activeEventId: null, activeEventDate: null };
       render(getState());
     }
+  });
+
+  document.querySelectorAll('[data-open-visit-from-cal]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const visitId = btn.getAttribute('data-open-visit-from-cal');
+      calendarUiState = { ...calendarUiState, activeEventId: null, activeEventDate: null };
+      visitsUiState = { ...visitsUiState, detailVisitId: visitId };
+      navigateTo('visitas');
+    });
+  });
+}
+
+function bindVisitsEvents() {
+  document.getElementById('btn-new-proposal')?.addEventListener('click', () => {
+    visitsUiState = { ...visitsUiState, formMode: 'proposal', formDraft: {} };
+    render(getState());
+  });
+
+  document.getElementById('btn-new-external-visit')?.addEventListener('click', () => {
+    visitsUiState = { ...visitsUiState, formMode: 'external', formDraft: {} };
+    render(getState());
+  });
+
+  document.getElementById('btn-close-visit-form')?.addEventListener('click', () => {
+    visitsUiState = { ...visitsUiState, formMode: null, formDraft: null };
+    render(getState());
+  });
+
+  document.getElementById('visit-form-backdrop')?.addEventListener('click', (e) => {
+    if (e.target.id === 'visit-form-backdrop') {
+      visitsUiState = { ...visitsUiState, formMode: null, formDraft: null };
+      render(getState());
+    }
+  });
+
+  const syncCustomVisibility = (selectId, inputId, otherValue) => {
+    const sel = document.getElementById(selectId);
+    const inp = document.getElementById(inputId);
+    if (!sel || !inp) return;
+    sel.addEventListener('change', () => {
+      if (sel.value === otherValue) {
+        inp.classList.remove('sr-only');
+        inp.focus();
+      } else {
+        inp.classList.add('sr-only');
+      }
+    });
+  };
+
+  syncCustomVisibility('visit-pickup-preset', 'visit-pickup-custom', 'Otro');
+  syncCustomVisibility('visit-dropoff-preset', 'visit-dropoff-custom', 'Otro');
+  syncCustomVisibility('visit-pickup-by-preset', 'visit-pickup-by-custom', 'Otra persona');
+  syncCustomVisibility('visit-dropoff-by-preset', 'visit-dropoff-by-custom', 'Otra persona');
+
+  const updateDurationPreview = () => {
+    const startVal = document.getElementById('visit-start')?.value;
+    const endVal = document.getElementById('visit-end')?.value;
+    const box = document.getElementById('visit-duration-preview');
+    if (!box || !startVal || !endVal) return;
+    try {
+      const dur = calculateVisitDuration(startVal, endVal);
+      box.className = 'alert-box status-success';
+      box.textContent = `Duración estimada: ${dur.formatted}`;
+    } catch (err) {
+      box.className = 'alert-box status-error';
+      box.textContent = err.message;
+    }
+  };
+  document.getElementById('visit-start')?.addEventListener('change', updateDurationPreview);
+  document.getElementById('visit-end')?.addEventListener('change', updateDurationPreview);
+
+  document.getElementById('form-visit-proposal')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const { session, households, visits } = getState();
+    const householdId = households?.[0]?.id || null;
+    if (!session || !householdId) {
+      showToast('No hay espacio familiar activo.', { variant: 'error' });
+      return;
+    }
+
+    const form = new FormData(e.currentTarget);
+    const submitKind = e.submitter?.getAttribute('data-submit-kind') || String(form.get('formMode') || 'send');
+    const existingVisitId = String(form.get('existingVisitId') || '');
+    const existingVisit = existingVisitId
+      ? (visits?.items || []).find((v) => v.id === existingVisitId) || null
+      : null;
+
+    const input = {
+      visitDate: String(form.get('visitDate') || ''),
+      startTime: String(form.get('startTime') || ''),
+      endTime: String(form.get('endTime') || ''),
+      pickupPlace: resolvePlaceValue(form.get('pickupPlacePreset'), form.get('pickupPlaceCustom')),
+      dropoffPlace: resolvePlaceValue(form.get('dropoffPlacePreset'), form.get('dropoffPlaceCustom')),
+      pickupBy: resolveTransferPerson(form.get('pickupByPreset'), form.get('pickupByCustom')),
+      dropoffBy: resolveTransferPerson(form.get('dropoffByPreset'), form.get('dropoffByCustom')),
+      notes: String(form.get('notes') || ''),
+    };
+
+    visitsUiState = { ...visitsUiState, busy: true };
+    render(getState());
+
+    try {
+      if (submitKind === 'external') {
+        await registerExternalAgreement(session, {
+          householdId,
+          visit: existingVisit,
+          input: existingVisit ? null : input,
+          channel: String(form.get('externalChannel') || 'whatsapp'),
+          communicatedBy: String(form.get('externalCommunicatedBy') || ''),
+          notes: input.notes,
+        });
+        showToast('Acuerdo externo registrado.');
+      } else if (submitKind === 'change' && existingVisit) {
+        await requestVisitChange(session, {
+          visit: existingVisit,
+          updatedInput: input,
+          changeComment: String(form.get('changeComment') || ''),
+        });
+        showToast('Nueva versión propuesta y registrada en el historial.');
+      } else {
+        await createVisitProposal(session, {
+          householdId,
+          input,
+          asDraft: submitKind === 'draft',
+        });
+        showToast(submitKind === 'draft' ? 'Borrador guardado.' : 'Propuesta enviada.');
+      }
+
+      visitsUiState = { ...visitsUiState, busy: false, formMode: null, formDraft: null };
+      await refreshVisitsState();
+    } catch (err) {
+      visitsUiState = { ...visitsUiState, busy: false };
+      render(getState());
+      showToast(err.message || 'No se pudo guardar la visita.', { variant: 'error' });
+    }
+  });
+
+  document.querySelectorAll('[data-open-visit-detail]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      visitsUiState = { ...visitsUiState, detailVisitId: btn.getAttribute('data-open-visit-detail') };
+      render(getState());
+    });
+  });
+
+  document.getElementById('btn-close-visit-detail')?.addEventListener('click', () => {
+    visitsUiState = { ...visitsUiState, detailVisitId: null };
+    render(getState());
+  });
+
+  document.getElementById('visit-detail-backdrop')?.addEventListener('click', (e) => {
+    if (e.target.id === 'visit-detail-backdrop') {
+      visitsUiState = { ...visitsUiState, detailVisitId: null };
+      render(getState());
+    }
+  });
+
+  document.querySelectorAll('[data-share-visit]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      visitsUiState = { ...visitsUiState, shareVisitId: btn.getAttribute('data-share-visit') };
+      render(getState());
+    });
+  });
+
+  document.getElementById('btn-close-visit-share')?.addEventListener('click', () => {
+    visitsUiState = { ...visitsUiState, shareVisitId: null };
+    render(getState());
+  });
+
+  document.getElementById('visit-share-backdrop')?.addEventListener('click', (e) => {
+    if (e.target.id === 'visit-share-backdrop') {
+      visitsUiState = { ...visitsUiState, shareVisitId: null };
+      render(getState());
+    }
+  });
+
+  document.getElementById('btn-copy-visit-share')?.addEventListener('click', async () => {
+    const text = document.getElementById('visit-share-textarea')?.value || '';
+    try {
+      await navigator.clipboard?.writeText(text);
+      showToast('Resumen copiado al portapapeles.');
+    } catch {
+      showToast('Selecciona y copia el texto manualmente.', { variant: 'warning' });
+    }
+  });
+
+  document.getElementById('btn-native-visit-share')?.addEventListener('click', async () => {
+    const visit = (getState().visits?.items || []).find((v) => v.id === visitsUiState.shareVisitId);
+    const text = visit ? buildVisitShareText(visit) : document.getElementById('visit-share-textarea')?.value || '';
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: 'SamiTime — Propuesta de visita', text });
+      } catch {
+        // User cancelled share sheet
+      }
+    } else {
+      try {
+        await navigator.clipboard?.writeText(text);
+        showToast('Resumen copiado (tu navegador no tiene menú compartir nativo).');
+      } catch {
+        showToast('Usa Copiar texto o Abrir en WhatsApp.');
+      }
+    }
+  });
+
+  document.querySelectorAll('[data-send-draft]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id = btn.getAttribute('data-send-draft');
+      const visit = (getState().visits?.items || []).find((v) => v.id === id);
+      if (!visit) return;
+      try {
+        await sendDraftProposal(getState().session, visit);
+        await refreshVisitsState();
+        showToast('Propuesta enviada.');
+      } catch (err) {
+        showToast(err.message, { variant: 'error' });
+      }
+    });
+  });
+
+  document.querySelectorAll('[data-accept-digital]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id = btn.getAttribute('data-accept-digital');
+      const visit = (getState().visits?.items || []).find((v) => v.id === id);
+      const versions = getState().visits?.versionsByVisit?.[id] || [];
+      if (!visit) return;
+      try {
+        await acceptProposalDigital(getState().session, visit, versions);
+        await refreshVisitsState();
+        showToast('Visita confirmada digitalmente.');
+      } catch (err) {
+        showToast(err.message, { variant: 'error' });
+      }
+    });
+  });
+
+  document.querySelectorAll('[data-open-external-for]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.getAttribute('data-open-external-for');
+      const visit = (getState().visits?.items || []).find((v) => v.id === id);
+      if (!visit) return;
+      visitsUiState = {
+        ...visitsUiState,
+        detailVisitId: null,
+        formMode: 'external',
+        formDraft: {
+          existingVisitId: visit.id,
+          visitDate: visit.visit_date,
+          startTime: visit.start_time,
+          endTime: visit.end_time,
+          pickupPlace: visit.pickup_place,
+          dropoffPlace: visit.dropoff_place,
+          pickupBy: visit.pickup_by,
+          dropoffBy: visit.dropoff_by,
+          notes: visit.notes,
+        },
+      };
+      render(getState());
+    });
+  });
+
+  document.querySelectorAll('[data-open-change-for]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.getAttribute('data-open-change-for');
+      const visit = (getState().visits?.items || []).find((v) => v.id === id);
+      if (!visit) return;
+      visitsUiState = {
+        ...visitsUiState,
+        detailVisitId: null,
+        formMode: 'change',
+        formDraft: {
+          existingVisitId: visit.id,
+          visitDate: visit.visit_date,
+          startTime: visit.start_time,
+          endTime: visit.end_time,
+          pickupPlace: visit.pickup_place,
+          dropoffPlace: visit.dropoff_place,
+          pickupBy: visit.pickup_by,
+          dropoffBy: visit.dropoff_by,
+          notes: visit.notes,
+        },
+      };
+      render(getState());
+    });
+  });
+
+  document.querySelectorAll('[data-reject-visit]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id = btn.getAttribute('data-reject-visit');
+      const visit = (getState().visits?.items || []).find((v) => v.id === id);
+      const comment = document.getElementById('visit-action-reason')?.value || '';
+      if (!visit) return;
+      try {
+        await rejectProposal(getState().session, { visit, comment });
+        await refreshVisitsState();
+        showToast('Propuesta rechazada y registrada en el historial.');
+      } catch (err) {
+        showToast(err.message, { variant: 'error' });
+      }
+    });
+  });
+
+  document.querySelectorAll('[data-cancel-visit]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id = btn.getAttribute('data-cancel-visit');
+      const visit = (getState().visits?.items || []).find((v) => v.id === id);
+      const reason = document.getElementById('visit-action-reason')?.value || '';
+      if (!visit) return;
+      try {
+        await cancelVisit(getState().session, { visit, reason });
+        await refreshVisitsState();
+        showToast('Visita cancelada. Se conservó el historial.');
+      } catch (err) {
+        showToast(err.message, { variant: 'error' });
+      }
+    });
+  });
+
+  document.querySelectorAll('[data-visit-history-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      visitsUiState = {
+        ...visitsUiState,
+        historyFilter: btn.getAttribute('data-visit-history-filter') || 'all',
+      };
+      render(getState());
+    });
   });
 }
 

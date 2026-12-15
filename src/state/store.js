@@ -19,6 +19,13 @@ const initialState = {
     cycle: null,
     exceptions: [],
   },
+  visits: {
+    loaded: false,
+    items: [],
+    versionsByVisit: {},
+    eventsByVisit: {},
+    actorNames: {},
+  },
   calendarSources: {
     loaded: false,
     visits: [],

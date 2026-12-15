@@ -181,6 +181,13 @@ function renderEventDetailModal(event, selectedDate) {
           : ''
       }
     `;
+    if (m.visitId) {
+      actionHtml = `
+        <button type="button" class="btn btn-primary btn-block" data-open-visit-from-cal="${escapeHtml(m.visitId)}">
+          Ver detalle e historial en Visitas
+        </button>
+      `;
+    }
   } else if (event.filterCategory === 'soccer') {
     rowsHtml = `
       <div class="info-row">
@@ -418,7 +425,7 @@ export function renderCalendarView(state, calendarUi = {}, exceptionUi = {}) {
 
   const cycle = state.shifts?.cycle || null;
   const exceptions = state.shifts?.exceptions || [];
-  const visits = state.calendarSources?.visits || [];
+  const visits = state.visits?.items?.length ? state.visits.items : state.calendarSources?.visits || [];
   const activities = state.calendarSources?.activities || [];
 
   const sources = { cycle, exceptions, visits, activities, filters };
