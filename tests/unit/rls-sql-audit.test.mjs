@@ -55,3 +55,21 @@ test('Supabase schema defines required tables, relationships, and strict RLS iso
   assert.match(rlsTestSql, /request\.jwt\.claims/);
   assert.match(rlsTestSql, /rollback;/i);
 });
+
+test('Etapa 2 SQL defines shift_cycles and shift_exceptions with strict user_id RLS', () => {
+  const sql2 = fs.readFileSync(path.join(ROOT, 'supabase/003_etapa2_shifts.sql'), 'utf8');
+  const lower2 = sql2.toLowerCase();
+
+  for (const tbl of ['public.shift_cycles', 'public.shift_exceptions']) {
+    assert.ok(lower2.includes(`create table if not exists ${tbl}`), `Missing table ${tbl}`);
+    assert.ok(lower2.includes(`alter table ${tbl} enable row level security`), `RLS not enabled on ${tbl}`);
+  }
+  assert.match(lower2, /revoke all on public\.shift_cycles, public\.shift_exceptions from anon/);
+  assert.match(lower2, /user_id = auth\.uid\(\)/);
+  assert.equal(/using\s*\(\s*true\s*\)/i.test(sql2), false);
+
+  const rlsTest2 = fs.readFileSync(path.join(ROOT, 'supabase/004_etapa2_shifts_rls_test.sql'), 'utf8');
+  assert.match(rlsTest2, /shift_cycles/);
+  assert.match(rlsTest2, /shift_exceptions/);
+  assert.match(rlsTest2, /rollback;/i);
+});

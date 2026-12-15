@@ -18,11 +18,27 @@ import {
   testSupabaseConnection,
   upsertMyProfile,
 } from './services/supabase-db.js';
+import {
+  deleteShiftException,
+  getActiveShiftCycle,
+  getShiftExceptions,
+  saveShiftCycle,
+  upsertShiftException,
+} from './services/shifts-db.js';
+import {
+  EXCEPTION_KINDS,
+  SHIFT_TYPES,
+  createDefaultPattern,
+  toLocalDateString,
+  validateTimePair,
+} from './domain/shifts.js';
 import { renderBottomNav, renderSidebar, renderTopBar } from './ui/components/navigation.js';
 import { showToast } from './ui/components/toast.js';
 import { renderAuthView } from './ui/views/auth-view.js';
 import { renderHomeView } from './ui/views/home-view.js';
-import { renderEmptyModuleView } from './ui/views/empty-modules-view.js';
+import { renderShiftsView } from './ui/views/shifts-view.js';
+import { renderCalendarView } from './ui/views/calendar-view.js';
+import { renderEmptyVisitsView } from './ui/views/empty-modules-view.js';
 import { renderSettingsView } from './ui/views/settings-view.js';
 
 const VALID_ROUTES = new Set(['inicio', 'calendario', 'visitas', 'turnos', 'configuracion']);
@@ -35,6 +51,29 @@ let authUiState = {
   canResend: false,
 };
 
+function createDefaultCalendarUi() {
+  const todayStr = toLocalDateString();
+  const [year, month] = todayStr.split('-').map(Number);
+  return { year, month, selectedDate: todayStr };
+}
+
+let shiftsUiState = {
+  editingCycle: false,
+  busy: false,
+  draftStartDate: '',
+  draftPattern: null,
+  exceptionDate: null,
+  existingException: null,
+  formKind: null,
+  formShiftType: null,
+  formStartTime: null,
+  formEndTime: null,
+  formCustomLabel: null,
+  formNotes: null,
+};
+
+let calendarUiState = createDefaultCalendarUi();
+
 function getRouteFromHash() {
   const raw = (window.location.hash || '').replace(/^#\/?/, '').trim();
   return VALID_ROUTES.has(raw) ? raw : 'inicio';
@@ -46,6 +85,30 @@ function navigateTo(route) {
     window.history.replaceState({}, '', `#/${target}`);
   }
   setState({ route: target });
+}
+
+async function loadUserShifts(session) {
+  try {
+    const [cycle, exceptions] = await Promise.all([
+      getActiveShiftCycle(session),
+      getShiftExceptions(session),
+    ]);
+    setState({
+      shifts: {
+        loaded: true,
+        cycle,
+        exceptions,
+      },
+    });
+  } catch {
+    setState({
+      shifts: {
+        loaded: true,
+        cycle: null,
+        exceptions: [],
+      },
+    });
+  }
 }
 
 async function hydrateAuthenticatedUser(session) {
@@ -62,6 +125,7 @@ async function hydrateAuthenticatedUser(session) {
       households,
       activeMode: profile?.active_mode || 'individual',
     });
+    await loadUserShifts(session);
   } catch (err) {
     setState({
       session,
@@ -115,10 +179,16 @@ function render(state) {
   let viewHtml = '';
   if (state.route === 'inicio') {
     viewHtml = renderHomeView(state);
+  } else if (state.route === 'turnos') {
+    viewHtml = renderShiftsView(state, shiftsUiState);
+  } else if (state.route === 'calendario') {
+    viewHtml = renderCalendarView(state, calendarUiState, shiftsUiState);
+  } else if (state.route === 'visitas') {
+    viewHtml = renderEmptyVisitsView();
   } else if (state.route === 'configuracion') {
     viewHtml = renderSettingsView(state);
   } else {
-    viewHtml = renderEmptyModuleView(state.route);
+    viewHtml = renderHomeView(state);
   }
 
   root.innerHTML = `
@@ -406,16 +476,330 @@ function bindEvents() {
       }).catch(() => {});
     }
     await signOut({ session });
-    authUiState = { mode: 'login', busy: false, feedback: null };
+    authUiState = { mode: 'login', busy: false, feedback: null, email: '', canResend: false };
+    shiftsUiState = {
+      editingCycle: false,
+      busy: false,
+      draftStartDate: '',
+      draftPattern: null,
+      exceptionDate: null,
+      existingException: null,
+      formKind: null,
+      formShiftType: null,
+      formStartTime: null,
+      formEndTime: null,
+      formCustomLabel: null,
+      formNotes: null,
+    };
+    calendarUiState = createDefaultCalendarUi();
     setState({
       session: null,
       profile: null,
       households: [],
+      shifts: { loaded: false, cycle: null, exceptions: [] },
       recoveryMode: false,
       route: 'inicio',
     });
     window.history.replaceState({}, '', window.location.pathname);
     showToast('Sesión cerrada de forma segura.');
+  });
+
+  bindShiftsAndCalendarEvents();
+}
+
+function readCycleDraftFromForm() {
+  const startDate = document.getElementById('cycle-start-date')?.value || toLocalDateString();
+  const pattern = [];
+  for (let i = 0; i < 6; i += 1) {
+    const type = document.getElementById(`day-type-${i}`)?.value || 'morning';
+    const startTime = document.getElementById(`day-start-${i}`)?.value || SHIFT_TYPES[type]?.defaultStart || '07:00';
+    const endTime = document.getElementById(`day-end-${i}`)?.value || SHIFT_TYPES[type]?.defaultEnd || '15:00';
+    const customLabel = document.getElementById(`day-label-${i}`)?.value || '';
+    pattern.push({
+      dayIndex: i + 1,
+      shiftType: type,
+      label: type === 'custom' ? customLabel : SHIFT_TYPES[type]?.label || 'Turno',
+      startTime,
+      endTime,
+    });
+  }
+  return { startDate, pattern };
+}
+
+function openExceptionModalForDate(dateStr) {
+  const exceptions = getState().shifts?.exceptions || [];
+  const existing = exceptions.find((e) => e.exception_date === dateStr) || null;
+  shiftsUiState = {
+    ...shiftsUiState,
+    exceptionDate: dateStr,
+    existingException: existing,
+    formKind: existing?.kind || 'shift_change',
+    formShiftType: existing?.shift_type && existing.shift_type !== 'off' ? existing.shift_type : 'morning',
+    formStartTime: existing?.start_time || null,
+    formEndTime: existing?.end_time || null,
+    formCustomLabel: existing?.custom_label || '',
+    formNotes: existing?.notes || '',
+  };
+  render(getState());
+}
+
+function closeExceptionModal() {
+  shiftsUiState = {
+    ...shiftsUiState,
+    exceptionDate: null,
+    existingException: null,
+    formKind: null,
+    formShiftType: null,
+    formStartTime: null,
+    formEndTime: null,
+    formCustomLabel: null,
+    formNotes: null,
+  };
+  render(getState());
+}
+
+function bindShiftsAndCalendarEvents() {
+  document.getElementById('btn-edit-cycle')?.addEventListener('click', () => {
+    const cycle = getState().shifts?.cycle;
+    shiftsUiState = {
+      ...shiftsUiState,
+      editingCycle: true,
+      draftStartDate: cycle?.start_date || toLocalDateString(),
+      draftPattern: cycle?.pattern_days ? structuredClone(cycle.pattern_days) : createDefaultPattern('morning'),
+    };
+    render(getState());
+  });
+
+  document.getElementById('btn-cancel-cycle-config')?.addEventListener('click', () => {
+    shiftsUiState = { ...shiftsUiState, editingCycle: false, draftPattern: null };
+    render(getState());
+  });
+
+  document.getElementById('btn-apply-cycle-preset')?.addEventListener('click', () => {
+    const presetType = document.getElementById('cycle-first-preset')?.value || 'morning';
+    const startDate = document.getElementById('cycle-start-date')?.value || toLocalDateString();
+    shiftsUiState = {
+      ...shiftsUiState,
+      draftStartDate: startDate,
+      draftPattern: createDefaultPattern(presetType),
+    };
+    render(getState());
+  });
+
+  document.querySelectorAll('.cycle-day-type').forEach((sel) => {
+    sel.addEventListener('change', (e) => {
+      const idx = Number(e.currentTarget.getAttribute('data-day-idx'));
+      const newType = e.currentTarget.value;
+      const { startDate, pattern } = readCycleDraftFromForm();
+      const preset = SHIFT_TYPES[newType] || SHIFT_TYPES.morning;
+      pattern[idx] = {
+        dayIndex: idx + 1,
+        shiftType: newType,
+        label: newType === 'custom' ? pattern[idx].label || 'Turno especial' : preset.label,
+        startTime: preset.defaultStart,
+        endTime: preset.defaultEnd,
+      };
+      shiftsUiState = {
+        ...shiftsUiState,
+        draftStartDate: startDate,
+        draftPattern: pattern,
+      };
+      render(getState());
+    });
+  });
+
+  document.getElementById('form-cycle-config')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const { session, households, shifts } = getState();
+    if (!session) return;
+    const { startDate, pattern } = readCycleDraftFromForm();
+
+    shiftsUiState = { ...shiftsUiState, busy: true, draftStartDate: startDate, draftPattern: pattern };
+    render(getState());
+
+    try {
+      const saved = await saveShiftCycle(session, {
+        id: shifts?.cycle?.id || null,
+        householdId: households?.[0]?.id || null,
+        startDate,
+        patternDays: pattern,
+      });
+      shiftsUiState = { ...shiftsUiState, busy: false, editingCycle: false, draftPattern: null };
+      setState({
+        shifts: {
+          ...getState().shifts,
+          loaded: true,
+          cycle: saved,
+        },
+      });
+      showToast('Ciclo 6×2 guardado correctamente.');
+    } catch (err) {
+      shiftsUiState = { ...shiftsUiState, busy: false };
+      render(getState());
+      showToast(err.message || 'No se pudo guardar el ciclo.', { variant: 'error' });
+    }
+  });
+
+  document.querySelectorAll('[data-open-exception]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      openExceptionModalForDate(btn.getAttribute('data-open-exception'));
+    });
+  });
+
+  document.getElementById('btn-new-exception-picker')?.addEventListener('click', () => {
+    openExceptionModalForDate(toLocalDateString());
+  });
+
+  document.getElementById('btn-close-exception-modal')?.addEventListener('click', closeExceptionModal);
+
+  document.getElementById('exception-modal-backdrop')?.addEventListener('click', (e) => {
+    if (e.target.id === 'exception-modal-backdrop') {
+      closeExceptionModal();
+    }
+  });
+
+  document.getElementById('ex-kind')?.addEventListener('change', (e) => {
+    shiftsUiState = {
+      ...shiftsUiState,
+      formKind: e.currentTarget.value,
+      formNotes: document.getElementById('ex-notes')?.value ?? shiftsUiState.formNotes,
+    };
+    render(getState());
+  });
+
+  document.getElementById('ex-shift-type')?.addEventListener('change', (e) => {
+    const nextType = e.currentTarget.value;
+    const preset = SHIFT_TYPES[nextType] || SHIFT_TYPES.morning;
+    shiftsUiState = {
+      ...shiftsUiState,
+      formShiftType: nextType,
+      formStartTime: preset.defaultStart,
+      formEndTime: preset.defaultEnd,
+      formNotes: document.getElementById('ex-notes')?.value ?? shiftsUiState.formNotes,
+    };
+    render(getState());
+  });
+
+  document.getElementById('form-shift-exception')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const { session, households, shifts } = getState();
+    if (!session || !shifts?.cycle?.id) return;
+
+    const form = new FormData(e.currentTarget);
+    const exceptionDate = String(form.get('exceptionDate') || '');
+    const kind = String(form.get('kind') || 'shift_change');
+    const kindMeta = EXCEPTION_KINDS[kind] || EXCEPTION_KINDS.shift_change;
+    const shiftType = kindMeta.isOff ? 'off' : String(form.get('shiftType') || 'morning');
+    const startTime = kindMeta.isOff ? '' : String(form.get('startTime') || '');
+    const endTime = kindMeta.isOff ? '' : String(form.get('endTime') || '');
+    const customLabel = String(form.get('customLabel') || '');
+    const notes = String(form.get('notes') || '');
+
+    if (!kindMeta.isOff) {
+      const check = validateTimePair(startTime, endTime);
+      if (!check.valid) {
+        showToast(check.reason, { variant: 'error' });
+        return;
+      }
+    }
+
+    shiftsUiState = { ...shiftsUiState, busy: true };
+    render(getState());
+
+    try {
+      await upsertShiftException(session, {
+        cycleId: shifts.cycle.id,
+        householdId: households?.[0]?.id || null,
+        exceptionDate,
+        kind,
+        shiftType,
+        customLabel,
+        startTime,
+        endTime,
+        notes,
+      });
+      const exceptions = await getShiftExceptions(session);
+      shiftsUiState = { ...shiftsUiState, busy: false };
+      setState({
+        shifts: {
+          ...getState().shifts,
+          exceptions,
+        },
+      });
+      closeExceptionModal();
+      showToast('Excepción guardada para esa fecha.');
+    } catch (err) {
+      shiftsUiState = { ...shiftsUiState, busy: false };
+      render(getState());
+      showToast(err.message || 'No se pudo guardar la excepción.', { variant: 'error' });
+    }
+  });
+
+  document.getElementById('btn-delete-exception')?.addEventListener('click', async (e) => {
+    const exceptionDate = e.currentTarget.getAttribute('data-exception-date');
+    const { session, households } = getState();
+    if (!session || !exceptionDate) return;
+
+    shiftsUiState = { ...shiftsUiState, busy: true };
+    render(getState());
+
+    try {
+      await deleteShiftException(session, {
+        exceptionDate,
+        householdId: households?.[0]?.id || null,
+      });
+      const exceptions = await getShiftExceptions(session);
+      shiftsUiState = { ...shiftsUiState, busy: false };
+      setState({
+        shifts: {
+          ...getState().shifts,
+          exceptions,
+        },
+      });
+      closeExceptionModal();
+      showToast('Excepción eliminada. Se recuperó el turno original.');
+    } catch (err) {
+      shiftsUiState = { ...shiftsUiState, busy: false };
+      render(getState());
+      showToast(err.message || 'No se pudo eliminar la excepción.', { variant: 'error' });
+    }
+  });
+
+  // Calendar navigation & day selection
+  document.getElementById('btn-cal-prev')?.addEventListener('click', () => {
+    let { year, month } = calendarUiState;
+    month -= 1;
+    if (month < 1) {
+      month = 12;
+      year -= 1;
+    }
+    calendarUiState = { ...calendarUiState, year, month };
+    render(getState());
+  });
+
+  document.getElementById('btn-cal-next')?.addEventListener('click', () => {
+    let { year, month } = calendarUiState;
+    month += 1;
+    if (month > 12) {
+      month = 1;
+      year += 1;
+    }
+    calendarUiState = { ...calendarUiState, year, month };
+    render(getState());
+  });
+
+  document.getElementById('btn-cal-today')?.addEventListener('click', () => {
+    calendarUiState = createDefaultCalendarUi();
+    render(getState());
+  });
+
+  document.querySelectorAll('[data-cal-date]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const dateStr = btn.getAttribute('data-cal-date');
+      const [y, m] = dateStr.split('-').map(Number);
+      calendarUiState = { year: y, month: m, selectedDate: dateStr };
+      render(getState());
+    });
   });
 }
 

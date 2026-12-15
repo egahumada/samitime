@@ -40,6 +40,29 @@
   --shadow-card: 0 8px 24px rgba(52, 76, 67, 0.07);
   --shadow-elevated: 0 14px 36px rgba(52, 76, 67, 0.12);
 
+  /* Colores diferenciados para turnos y calendario (Etapa 2) */
+  --shift-morning-bg: #D5E8D4;
+  --shift-morning-text: #244335;
+  --shift-morning-border: #B8CEB8;
+
+  --shift-afternoon-bg: #F8EAB8;
+  --shift-afternoon-text: #654A0F;
+  --shift-afternoon-border: #E5CD7E;
+
+  --shift-night-bg: #D3E4F8;
+  --shift-night-text: #1F4368;
+  --shift-night-border: #A6C6EC;
+
+  --shift-off-bg: rgba(120, 155, 131, 0.25);
+  --shift-off-text: #274437;
+  --shift-off-border: #789B83;
+
+  --shift-custom-bg: #EAE4D5;
+  --shift-custom-text: #344C43;
+  --shift-custom-border: #B8CEB8;
+
+  --shift-exception-accent: #C96A2B;
+
   --radius-card: 22px;
   --radius-md: 16px;
   --radius-sm: 12px;
@@ -89,4 +112,26 @@ html[data-theme="dark"] {
 
   --shadow-card: 0 10px 28px rgba(0, 0, 0, 0.28);
   --shadow-elevated: 0 16px 40px rgba(0, 0, 0, 0.38);
+
+  --shift-morning-bg: rgba(184, 206, 184, 0.22);
+  --shift-morning-text: #DCECDD;
+  --shift-morning-border: rgba(184, 206, 184, 0.48);
+
+  --shift-afternoon-bg: rgba(235, 198, 95, 0.22);
+  --shift-afternoon-text: #F9E3A6;
+  --shift-afternoon-border: rgba(235, 198, 95, 0.45);
+
+  --shift-night-bg: rgba(130, 178, 232, 0.22);
+  --shift-night-text: #CEE4FC;
+  --shift-night-border: rgba(130, 178, 232, 0.45);
+
+  --shift-off-bg: rgba(120, 155, 131, 0.28);
+  --shift-off-text: #D7EAD9;
+  --shift-off-border: rgba(120, 155, 131, 0.58);
+
+  --shift-custom-bg: rgba(242, 238, 227, 0.14);
+  --shift-custom-text: #F2EEE3;
+  --shift-custom-border: rgba(184, 206, 184, 0.35);
+
+  --shift-exception-accent: #F09A5E;
 }

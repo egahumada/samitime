@@ -20,6 +20,8 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
     household_members: [],
     invitations: [],
     audit_logs: [],
+    shift_cycles: [],
+    shift_exceptions: [],
   };
 
   function seedUser({ id, email, password, fullName = '', householdName = 'Mi espacio personal' }) {
@@ -322,6 +324,95 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
           const row = { id: crypto.randomUUID(), created_at: new Date().toISOString(), ...body };
           db.audit_logs.push(row);
           sendJson(res, 201, [row]);
+          return;
+        }
+      }
+
+      if (table === 'shift_cycles') {
+        if (req.method === 'GET') {
+          const eqUser = url.searchParams.get('user_id')?.replace(/^eq\./, '');
+          const eqActive = url.searchParams.get('is_active')?.replace(/^eq\./, '');
+          const rows = db.shift_cycles.filter(
+            (c) =>
+              c.user_id === uid &&
+              (!eqUser || c.user_id === eqUser) &&
+              (!eqActive || String(c.is_active) === eqActive)
+          );
+          sendJson(res, 200, rows);
+          return;
+        }
+        if (req.method === 'POST') {
+          const body = await readBody(req);
+          if (body.user_id !== uid) {
+            sendJson(res, 403, { message: 'new row violates row-level security policy for table "shift_cycles"' });
+            return;
+          }
+          const row = {
+            id: crypto.randomUUID(),
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+            ...body,
+          };
+          db.shift_cycles.push(row);
+          sendJson(res, 201, [row]);
+          return;
+        }
+        if (req.method === 'PATCH') {
+          const eqId = url.searchParams.get('id')?.replace(/^eq\./, '');
+          const body = await readBody(req);
+          const target = db.shift_cycles.find((c) => c.id === eqId && c.user_id === uid);
+          if (!target) {
+            sendJson(res, 200, []);
+            return;
+          }
+          Object.assign(target, body, { updated_at: new Date().toISOString() });
+          sendJson(res, 200, [target]);
+          return;
+        }
+        if (req.method === 'DELETE') {
+          const eqId = url.searchParams.get('id')?.replace(/^eq\./, '');
+          db.shift_cycles = db.shift_cycles.filter((c) => !(c.id === eqId && c.user_id === uid));
+          sendJson(res, 204, {});
+          return;
+        }
+      }
+
+      if (table === 'shift_exceptions') {
+        if (req.method === 'GET') {
+          const eqUser = url.searchParams.get('user_id')?.replace(/^eq\./, '');
+          const rows = db.shift_exceptions.filter(
+            (ex) => ex.user_id === uid && (!eqUser || ex.user_id === eqUser)
+          );
+          sendJson(res, 200, rows);
+          return;
+        }
+        if (req.method === 'POST') {
+          const body = await readBody(req);
+          const ownsCycle = db.shift_cycles.some((c) => c.id === body.cycle_id && c.user_id === uid);
+          if (body.user_id !== uid || !ownsCycle) {
+            sendJson(res, 403, { message: 'new row violates row-level security policy for table "shift_exceptions"' });
+            return;
+          }
+          const idx = db.shift_exceptions.findIndex(
+            (ex) => ex.user_id === uid && ex.exception_date === body.exception_date
+          );
+          const row = {
+            id: idx >= 0 ? db.shift_exceptions[idx].id : crypto.randomUUID(),
+            created_at: idx >= 0 ? db.shift_exceptions[idx].created_at : new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+            ...body,
+          };
+          if (idx >= 0) db.shift_exceptions[idx] = row;
+          else db.shift_exceptions.push(row);
+          sendJson(res, 200, [row]);
+          return;
+        }
+        if (req.method === 'DELETE') {
+          const eqDate = url.searchParams.get('exception_date')?.replace(/^eq\./, '');
+          db.shift_exceptions = db.shift_exceptions.filter(
+            (ex) => !(ex.user_id === uid && (!eqDate || ex.exception_date === eqDate))
+          );
+          sendJson(res, 204, {});
           return;
         }
       }

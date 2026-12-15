@@ -1,4 +1,51 @@
+import {
+  formatDateShort,
+  formatTimeRange,
+  getShiftsSummary,
+  toLocalDateString,
+} from '../../domain/shifts.js';
 import { escapeHtml, iconSvg } from '../icons.js';
+
+function getSamiPoseAndMessage(summary) {
+  if (!summary) {
+    return {
+      img: '/assets/character/pose-ready.png',
+      badge: 'Sami listo',
+      title: '¡Bienvenido a SamiTime!',
+      text: 'Configura tu ciclo laboral 6×2 en Mis turnos para empezar a ver tus días de trabajo y descanso.',
+    };
+  }
+
+  if (!summary.today.isWorkDay) {
+    return {
+      img: '/assets/character/pose-celebrating.png',
+      badge: 'Día libre',
+      title: '¡Hoy tienes día libre!',
+      text: 'Disfruta tu descanso. Recuerda que los días libres muestran disponibilidad laboral y no crean visitas.',
+    };
+  }
+
+  const daysLeft = summary.nextFree?.daysRemaining;
+  if (daysLeft === 1) {
+    return {
+      img: '/assets/character/pose-thumbsup.png',
+      badge: `Turno ${summary.today.effective.label}`,
+      title: '¡Ya falta poquito para descansar!',
+      text: `Mañana (${formatDateShort(summary.nextFree.date)}) comienza tu descanso.`,
+    };
+  }
+
+  return {
+    img: '/assets/character/pose-pointing.png',
+    badge: `Día ${summary.today.cycleDay} de 8`,
+    title: `Hoy: ${summary.today.effective.label}`,
+    text: `Horario ${formatTimeRange(
+      summary.today.effective.startTime,
+      summary.today.effective.endTime,
+      summary.today.effective.shiftType
+    )}${daysLeft != null ? ` · Descanso en ${daysLeft} día${daysLeft === 1 ? '' : 's'}.` : '.'}`,
+  };
+}
 
 export function renderHomeView(state) {
   const displayName =
@@ -9,14 +56,20 @@ export function renderHomeView(state) {
 
   const personalHousehold = state.households?.[0] || null;
   const connOk = state.supabaseStatus?.ok;
+  const todayStr = toLocalDateString();
+  const summary = state.shifts?.cycle
+    ? getShiftsSummary(todayStr, state.shifts.cycle, state.shifts.exceptions)
+    : null;
+
+  const sami = getSamiPoseAndMessage(summary);
 
   return `
     <section class="content-area" data-view="inicio">
       <div class="page-header">
-        <span class="page-eyebrow">Etapa 1 • Fundación</span>
+        <span class="page-eyebrow">Etapa 2 • Mis turnos 6×2</span>
         <h1 class="page-title">Hola, ${escapeHtml(displayName)}</h1>
         <p class="page-lead">
-          Tu espacio en SamiTime está listo en modo individual y protegido con Supabase.
+          Tu espacio en SamiTime está activo en modo individual y sincronizado con Supabase.
         </p>
       </div>
 
@@ -27,28 +80,31 @@ export function renderHomeView(state) {
             <span class="status-pill status-success">Modo individual</span>
           </div>
           <p class="card-muted">
-            ${escapeHtml(personalHousehold?.name || 'Mi espacio personal')} está configurado como tu hogar base. En etapas futuras podrás invitar a tu familia de forma segura.
+            ${escapeHtml(personalHousehold?.name || 'Mi espacio personal')} está configurado de forma privada. Tus horarios laborales solo son visibles para ti.
           </p>
-          <button type="button" class="btn btn-hero" data-nav="configuracion">
-            ${iconSvg('settings', 20)}
-            <span>Ver perfil y configuración</span>
+          <button type="button" class="btn btn-hero" data-nav="turnos">
+            ${iconSvg('shifts', 20)}
+            <span>${summary ? 'Ver Mis turnos 6×2' : 'Configurar mis turnos 6×2'}</span>
           </button>
         </article>
 
-        <article
-          class="card"
-          aria-label="Espacio reservado para el personaje Anime de Sami"
-        >
+        <article class="card" aria-label="Compañero Sami">
           <div class="card-header">
-            <h2 class="card-title">Compañero Sami</h2>
-            <span class="status-pill status-warning">Etapa futura</span>
+            <h2 class="card-title">Sami</h2>
+            <span class="status-pill status-success">${escapeHtml(sami.badge)}</span>
           </div>
-          <div id="sami-character-slot" class="sami-reserved-slot" data-character-status="reserved">
-            <span class="sami-slot-badge">${iconSvg('frame', 16)} Espacio reservado</span>
-            <p class="sami-slot-title">Espacio reservado para Sami</p>
-            <p class="sami-slot-desc">
-              Aquí se ubicará el personaje Anime oficial de Sami cuando sea definido en una etapa posterior.
-            </p>
+          <div id="sami-character-slot" class="sami-character-stage" data-character-status="active">
+            <div class="sami-sprite-wrap">
+              <img
+                src="${sami.img}"
+                alt="Personaje SamiTime"
+                class="sami-sprite-img"
+              />
+            </div>
+            <div class="sami-speech">
+              <p class="sami-speech-title">${escapeHtml(sami.title)}</p>
+              <p class="sami-speech-text">${escapeHtml(sami.text)}</p>
+            </div>
           </div>
         </article>
       </div>
@@ -62,11 +118,23 @@ export function renderHomeView(state) {
         </div>
 
         <div class="grid-3">
+          <button type="button" class="action-tile" data-nav="turnos">
+            <span class="action-tile-icon">${iconSvg('shifts', 24)}</span>
+            <span>
+              <span class="action-tile-title">Mis turnos</span>
+              <span class="action-tile-sub">${
+                summary
+                  ? `Hoy: ${escapeHtml(summary.today.effective.label)}`
+                  : 'Configura tu ciclo 6×2'
+              }</span>
+            </span>
+          </button>
+
           <button type="button" class="action-tile" data-nav="calendario">
             <span class="action-tile-icon">${iconSvg('calendar', 24)}</span>
             <span>
               <span class="action-tile-title">Calendario</span>
-              <span class="action-tile-sub">Estado vacío • Próximamente</span>
+              <span class="action-tile-sub">Turnos y días libres por mes</span>
             </span>
           </button>
 
@@ -74,15 +142,7 @@ export function renderHomeView(state) {
             <span class="action-tile-icon">${iconSvg('visits', 24)}</span>
             <span>
               <span class="action-tile-title">Visitas</span>
-              <span class="action-tile-sub">Estado vacío • Próximamente</span>
-            </span>
-          </button>
-
-          <button type="button" class="action-tile" data-nav="turnos">
-            <span class="action-tile-icon">${iconSvg('shifts', 24)}</span>
-            <span>
-              <span class="action-tile-title">Mis turnos</span>
-              <span class="action-tile-sub">Estado vacío • Próximamente</span>
+              <span class="action-tile-sub">Estado vacío • Etapa futura</span>
             </span>
           </button>
         </div>

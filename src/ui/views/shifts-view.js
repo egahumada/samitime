@@ -1,0 +1,456 @@
+import {
+  EXCEPTION_KINDS,
+  SHIFT_TYPES,
+  createDefaultPattern,
+  formatDateLong,
+  formatDateShort,
+  formatTimeRange,
+  getShiftsSummary,
+  toLocalDateString,
+} from '../../domain/shifts.js';
+import { escapeHtml, iconSvg } from '../icons.js';
+
+function shiftClass(shiftType) {
+  if (shiftType === 'morning') return 'shift-morning';
+  if (shiftType === 'afternoon') return 'shift-afternoon';
+  if (shiftType === 'night') return 'shift-night';
+  if (shiftType === 'off') return 'shift-off';
+  return 'shift-custom';
+}
+
+export function renderExceptionModal(uiState, cycle) {
+  if (!uiState?.exceptionDate) return '';
+  const dateStr = uiState.exceptionDate;
+  const existing = uiState.existingException || null;
+  const kind = uiState.formKind || existing?.kind || 'shift_change';
+  const kindMeta = EXCEPTION_KINDS[kind] || EXCEPTION_KINDS.shift_change;
+  const shiftType =
+    kindMeta.isOff
+      ? 'off'
+      : uiState.formShiftType || (existing?.shift_type && existing.shift_type !== 'off' ? existing.shift_type : 'morning');
+  const preset = SHIFT_TYPES[shiftType] || SHIFT_TYPES.morning;
+  const startTime = uiState.formStartTime ?? existing?.start_time ?? preset.defaultStart;
+  const endTime = uiState.formEndTime ?? existing?.end_time ?? preset.defaultEnd;
+  const customLabel = uiState.formCustomLabel ?? existing?.custom_label ?? '';
+  const notes = uiState.formNotes ?? existing?.notes ?? '';
+
+  return `
+    <div class="modal-backdrop" id="exception-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="exception-modal-title">
+      <div class="modal-card">
+        <div class="card-header">
+          <div>
+            <span class="page-eyebrow">Excepción puntual</span>
+            <h2 id="exception-modal-title" class="card-title" style="margin-top:6px;">
+              ${escapeHtml(formatDateLong(dateStr))}
+            </h2>
+          </div>
+          <button type="button" class="icon-btn" id="btn-close-exception-modal" aria-label="Cerrar">
+            ✕
+          </button>
+        </div>
+
+        <p class="card-muted">
+          Este ajuste aplica únicamente al día seleccionado (${escapeHtml(dateStr)}) y no altera tu ciclo 6×2 ni el historial previo.
+        </p>
+
+        <form id="form-shift-exception" class="form-stack">
+          <input type="hidden" name="exceptionDate" value="${escapeHtml(dateStr)}" />
+          <input type="hidden" name="cycleId" value="${escapeHtml(cycle?.id || '')}" />
+
+          <div class="field">
+            <label class="field-label" for="ex-kind">Tipo de modificación</label>
+            <select class="field-input" id="ex-kind" name="kind">
+              ${Object.values(EXCEPTION_KINDS)
+                .map(
+                  (k) => `<option value="${k.id}" ${kind === k.id ? 'selected' : ''}>${escapeHtml(k.label)}</option>`
+                )
+                .join('')}
+            </select>
+          </div>
+
+          ${
+            !kindMeta.isOff
+              ? `
+                <div class="field">
+                  <label class="field-label" for="ex-shift-type">Turno para este día</label>
+                  <select class="field-input" id="ex-shift-type" name="shiftType">
+                    ${Object.values(SHIFT_TYPES)
+                      .map(
+                        (t) => `<option value="${t.id}" ${shiftType === t.id ? 'selected' : ''}>${escapeHtml(t.label)}</option>`
+                      )
+                      .join('')}
+                  </select>
+                </div>
+
+                ${
+                  shiftType === 'custom'
+                    ? `
+                      <div class="field">
+                        <label class="field-label" for="ex-custom-label">Nombre del turno</label>
+                        <input class="field-input" id="ex-custom-label" name="customLabel" type="text" value="${escapeHtml(customLabel)}" placeholder="Ej. Refuerzo, Capacitación" required />
+                      </div>
+                    `
+                    : ''
+                }
+
+                <div class="grid-2">
+                  <div class="field">
+                    <label class="field-label" for="ex-start">Hora inicio</label>
+                    <input class="field-input" id="ex-start" name="startTime" type="time" value="${escapeHtml(startTime)}" required />
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="ex-end">Hora término</label>
+                    <input class="field-input" id="ex-end" name="endTime" type="time" value="${escapeHtml(endTime)}" required />
+                  </div>
+                </div>
+                <span class="field-hint">Si la hora de término es menor a la de inicio (ej. 23:00 a 07:00), se registra como turno nocturno que termina al día siguiente.</span>
+              `
+              : `<input type="hidden" name="shiftType" value="off" />`
+          }
+
+          <div class="field">
+            <label class="field-label" for="ex-notes">Nota (opcional)</label>
+            <input class="field-input" id="ex-notes" name="notes" type="text" value="${escapeHtml(notes)}" placeholder="Ej. Cambio con compañero, trámite personal" />
+          </div>
+
+          <button type="submit" class="btn btn-primary btn-block" ${uiState.busy ? 'disabled' : ''}>
+            ${uiState.busy ? 'Guardando…' : 'Guardar excepción'}
+          </button>
+
+          ${
+            existing
+              ? `
+                <button type="button" id="btn-delete-exception" data-exception-date="${escapeHtml(dateStr)}" class="btn btn-danger btn-block">
+                  Eliminar excepción y recuperar turno original
+                </button>
+              `
+              : ''
+          }
+        </form>
+      </div>
+    </div>
+  `;
+}
+
+function renderCycleConfigurator(cycle, uiState) {
+  const startDate = uiState.draftStartDate || cycle?.start_date || toLocalDateString();
+  const pattern =
+    uiState.draftPattern ||
+    (Array.isArray(cycle?.pattern_days) && cycle.pattern_days.length === 6
+      ? cycle.pattern_days
+      : createDefaultPattern('morning'));
+
+  return `
+    <article class="card" id="cycle-config-card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">${cycle ? 'Modificar ciclo laboral 6×2' : 'Configurar ciclo laboral 6×2'}</h2>
+          <p class="card-muted">
+            Elige la fecha real de inicio y configura cada uno de los 6 días de trabajo. Los días 7 y 8 se calculan automáticamente como libres.
+          </p>
+        </div>
+        ${
+          cycle
+            ? `<button type="button" class="btn btn-outline btn-sm" id="btn-cancel-cycle-config">Volver</button>`
+            : ''
+        }
+      </div>
+
+      <form id="form-cycle-config" class="form-stack">
+        <div class="grid-2">
+          <div class="field">
+            <label class="field-label" for="cycle-start-date">Fecha de inicio del ciclo (Día 1)</label>
+            <input
+              class="field-input"
+              id="cycle-start-date"
+              name="startDate"
+              type="date"
+              value="${escapeHtml(startDate)}"
+              required
+            />
+            <span class="field-hint">Puede comenzar cualquier día de la semana.</span>
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="cycle-first-preset">Plantilla rápida según Día 1 (opcional)</label>
+            <div style="display:flex;gap:8px;">
+              <select class="field-input" id="cycle-first-preset">
+                <option value="morning">Día 1 Mañana (2M · 2T · 2N)</option>
+                <option value="afternoon">Día 1 Tarde (2T · 2T · 2N)</option>
+                <option value="night">Día 1 Noche (2N · 2T · 2N)</option>
+                <option value="custom">Día 1 Otro</option>
+              </select>
+              <button type="button" class="btn btn-soft btn-sm" id="btn-apply-cycle-preset">Aplicar</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="shift-list">
+          ${pattern
+            .map((day, idx) => {
+              const type = day.shiftType || 'morning';
+              const isCustom = type === 'custom';
+              return `
+                <div class="cycle-day-card" data-cycle-day="${idx + 1}">
+                  <div class="cycle-day-header">
+                    <strong>Día ${idx + 1} (Laboral)</strong>
+                    <span class="shift-badge ${shiftClass(type)}">
+                      ${escapeHtml(isCustom ? day.label || 'Otro' : SHIFT_TYPES[type]?.label || 'Mañana')}
+                    </span>
+                  </div>
+
+                  <div class="cycle-day-grid">
+                    <div class="field">
+                      <label class="field-label" for="day-type-${idx}">Tipo de turno</label>
+                      <select class="field-input cycle-day-type" id="day-type-${idx}" name="type_${idx}" data-day-idx="${idx}">
+                        ${Object.values(SHIFT_TYPES)
+                          .map(
+                            (t) => `<option value="${t.id}" ${type === t.id ? 'selected' : ''}>${escapeHtml(t.label)}</option>`
+                          )
+                          .join('')}
+                      </select>
+                    </div>
+
+                    <div class="field">
+                      <label class="field-label" for="day-start-${idx}">Inicio</label>
+                      <input
+                        class="field-input"
+                        id="day-start-${idx}"
+                        name="start_${idx}"
+                        type="time"
+                        value="${escapeHtml(day.startTime || '07:00')}"
+                        required
+                      />
+                    </div>
+
+                    <div class="field">
+                      <label class="field-label" for="day-end-${idx}">Término</label>
+                      <input
+                        class="field-input"
+                        id="day-end-${idx}"
+                        name="end_${idx}"
+                        type="time"
+                        value="${escapeHtml(day.endTime || '15:00')}"
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  ${
+                    isCustom
+                      ? `
+                        <div class="field">
+                          <label class="field-label" for="day-label-${idx}">Nombre personalizado</label>
+                          <input
+                            class="field-input"
+                            id="day-label-${idx}"
+                            name="label_${idx}"
+                            type="text"
+                            value="${escapeHtml(day.label || '')}"
+                            placeholder="Ej. Turno intermedio"
+                            required
+                          />
+                        </div>
+                      `
+                      : ''
+                  }
+                </div>
+              `;
+            })
+            .join('')}
+
+          <div class="shift-row">
+            <div class="shift-row-main">
+              <span class="shift-row-date">Días 7 y 8 del ciclo</span>
+              <span class="shift-row-time">Descanso consecutivo automático (—)</span>
+            </div>
+            <span class="shift-badge shift-off">Libre × 2 días</span>
+          </div>
+        </div>
+
+        <button type="submit" class="btn btn-primary btn-block" ${uiState.busy ? 'disabled' : ''}>
+          ${uiState.busy ? 'Guardando ciclo…' : 'Guardar configuración 6×2'}
+        </button>
+      </form>
+    </article>
+  `;
+}
+
+export function renderShiftsView(state, uiState = {}) {
+  const cycle = state.shifts?.cycle || null;
+  const exceptions = state.shifts?.exceptions || [];
+  const todayStr = toLocalDateString();
+
+  if (!cycle || uiState.editingCycle) {
+    return `
+      <section class="content-area" data-view="turnos">
+        <div class="page-header">
+          <span class="page-eyebrow">Mis turnos • Sistema 6×2</span>
+          <h1 class="page-title">Mis turnos</h1>
+          <p class="page-lead">
+            Configura tu patrón real de 6 días laborales y 2 libres para proyectar tus horarios automáticamente.
+          </p>
+        </div>
+
+        ${renderCycleConfigurator(cycle, uiState)}
+      </section>
+    `;
+  }
+
+  const summary = getShiftsSummary(todayStr, cycle, exceptions);
+  const todayInfo = summary.today;
+  const nextFree = summary.nextFree;
+
+  const daysLeftText =
+    nextFree?.daysRemaining === 0
+      ? 'Hoy es tu día libre'
+      : nextFree?.daysRemaining === 1
+      ? 'Falta 1 día'
+      : nextFree
+      ? `Faltan ${nextFree.daysRemaining} días`
+      : '—';
+
+  return `
+    <section class="content-area" data-view="turnos">
+      <div class="page-header">
+        <div class="card-header">
+          <div>
+            <span class="page-eyebrow">Mis turnos • Sistema 6×2</span>
+            <h1 class="page-title" style="margin-top:6px;">Mis turnos</h1>
+          </div>
+          <button type="button" class="btn btn-soft btn-sm" id="btn-edit-cycle">
+            ${iconSvg('settings', 18)}
+            <span>Configurar ciclo</span>
+          </button>
+        </div>
+      </div>
+
+      <article class="card card-hero">
+        <div class="card-header">
+          <div>
+            <span class="shift-metric-label" style="color:rgba(242,238,227,0.82);">Turno de hoy • ${escapeHtml(formatDateShort(todayStr))}</span>
+            <h2 class="page-title" style="margin-top:4px;">${escapeHtml(todayInfo.effective.label)}</h2>
+          </div>
+          <span class="shift-badge ${shiftClass(todayInfo.effective.shiftType)}">
+            Día ${todayInfo.cycleDay} de 8
+          </span>
+        </div>
+
+        <p class="card-muted" style="font-size:1.05rem;font-weight:700;">
+          Horario de hoy: ${escapeHtml(
+            formatTimeRange(
+              todayInfo.effective.startTime,
+              todayInfo.effective.endTime,
+              todayInfo.effective.shiftType
+            )
+          )}
+        </p>
+
+        ${
+          todayInfo.hasException
+            ? `<span class="exception-tag">Excepción activa · Base: ${escapeHtml(todayInfo.base.label)}</span>`
+            : ''
+        }
+
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-hero btn-sm" data-open-exception="${escapeHtml(todayStr)}">
+            ${todayInfo.hasException ? 'Editar / quitar excepción de hoy' : 'Modificar turno de hoy'}
+          </button>
+          <button type="button" class="btn btn-outline btn-sm" style="color:#FFFFFF;border-color:rgba(255,255,255,0.45);" data-nav="calendario">
+            Ver en Calendario
+          </button>
+        </div>
+      </article>
+
+      <div class="grid-3">
+        <article class="card shift-metric-card">
+          <span class="shift-metric-label">Próximo día libre</span>
+          <span class="shift-metric-value">${nextFree ? escapeHtml(formatDateShort(nextFree.date)) : '—'}</span>
+          <span class="shift-metric-sub">${escapeHtml(daysLeftText)}</span>
+        </article>
+
+        <article class="card shift-metric-card">
+          <span class="shift-metric-label">Días para descanso</span>
+          <span class="shift-metric-value">${nextFree ? `${nextFree.daysRemaining} día${nextFree.daysRemaining === 1 ? '' : 's'}` : '—'}</span>
+          <span class="shift-metric-sub">Solo disponibilidad laboral</span>
+        </article>
+
+        <article class="card shift-metric-card">
+          <span class="shift-metric-label">Próximo ciclo (Día 1)</span>
+          <span class="shift-metric-value">${summary.nextCycleDate ? escapeHtml(formatDateShort(summary.nextCycleDate)) : '—'}</span>
+          <span class="shift-metric-sub">Inicio desde ${escapeHtml(formatDateShort(cycle.start_date))}</span>
+        </article>
+      </div>
+
+      <div class="grid-2">
+        <article class="card">
+          <div class="card-header">
+            <h2 class="card-title">Próximos turnos (14 días)</h2>
+            <button type="button" class="btn btn-soft btn-sm" id="btn-new-exception-picker">
+              + Excepción
+            </button>
+          </div>
+
+          <div class="shift-list">
+            ${summary.upcomingDays
+              .map((day) => {
+                const timeText = formatTimeRange(
+                  day.effective.startTime,
+                  day.effective.endTime,
+                  day.effective.shiftType
+                );
+                return `
+                  <div class="shift-row" data-shift-date="${escapeHtml(day.date)}">
+                    <div class="shift-row-main">
+                      <span class="shift-row-date">
+                        ${escapeHtml(formatDateShort(day.date))}
+                        ${day.date === todayStr ? ' · Hoy' : ''}
+                      </span>
+                      <span class="shift-row-time">
+                        Ciclo ${day.cycleDay}/8 · ${escapeHtml(timeText)}
+                      </span>
+                    </div>
+
+                    <div class="shift-row-actions">
+                      ${day.hasException ? `<span class="exception-tag">Excepción</span>` : ''}
+                      <span class="shift-badge ${shiftClass(day.effective.shiftType)}">
+                        ${escapeHtml(day.effective.label)}
+                      </span>
+                      <button type="button" class="btn btn-outline btn-sm" data-open-exception="${escapeHtml(day.date)}">
+                        Modificar
+                      </button>
+                    </div>
+                  </div>
+                `;
+              })
+              .join('')}
+          </div>
+        </article>
+
+        <article class="card">
+          <h2 class="card-title">Próximos días libres</h2>
+          <p class="card-muted">
+            Representan únicamente descanso laboral; no crean visitas automáticamente.
+          </p>
+          <div class="shift-list">
+            ${summary.upcomingFreeDays
+              .map(
+                (day) => `
+                  <div class="shift-row">
+                    <div class="shift-row-main">
+                      <span class="shift-row-date">${escapeHtml(formatDateLong(day.date))}</span>
+                      <span class="shift-row-time">Día ${day.cycleDay} de 8${day.hasException ? ' · Excepción' : ''}</span>
+                    </div>
+                    <span class="shift-badge shift-off">${escapeHtml(day.effective.label)}</span>
+                  </div>
+                `
+              )
+              .join('')}
+          </div>
+        </article>
+      </div>
+
+      ${renderExceptionModal(uiState, cycle)}
+    </section>
+  `;
+}

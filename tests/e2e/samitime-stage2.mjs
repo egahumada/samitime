@@ -1,0 +1,268 @@
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+import { createStaticServer } from '../../scripts/dev-server.mjs';
+import { addDays, toLocalDateString } from '../../src/domain/shifts.js';
+import { createMockSupabaseServer } from '../helpers/mock-supabase.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const require = createRequire(import.meta.url);
+const playwrightPath = path.resolve(
+  __dirname,
+  '../../../.twa-toolchain/test-runner/node_modules/playwright'
+);
+const { chromium, webkit } = require(playwrightPath);
+
+async function runStage2Desktop(appUrl, mock) {
+  const browser = await chromium.launch({ channel: 'msedge', headless: true });
+  const todayStr = toLocalDateString();
+  const targetExDate = addDays(todayStr, 2);
+
+  try {
+    // Device 1: Desktop Chromium
+    const ctx1 = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    await ctx1.addInitScript(
+      ({ url, key }) => {
+        window.__SAMITIME_CONFIG__ = { supabaseUrl: url, supabaseAnonKey: key };
+      },
+      { url: mock.url, key: mock.anonKey }
+    );
+
+    const page = await ctx1.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+
+    await page.goto(appUrl, { waitUntil: 'networkidle' });
+    await page.fill('#login-email', 'camila@samitime.test');
+    await page.fill('#login-password', 'ClaveSegura123');
+    await page.click('#form-login button[type="submit"]');
+    await page.waitForSelector('[data-view="inicio"]');
+
+    // Navigate to Mis turnos (unconfigured -> opens configurator directly)
+    await page.click('.sidebar-rail [data-nav="turnos"]');
+    await page.waitForSelector('#form-cycle-config');
+
+    // Configure cycle starting today with 6 distinct/overnight shifts
+    await page.fill('#cycle-start-date', todayStr);
+    await page.selectOption('#day-type-0', 'morning');
+    await page.fill('#day-start-0', '07:00');
+    await page.fill('#day-end-0', '15:00');
+
+    await page.selectOption('#day-type-1', 'afternoon');
+    await page.fill('#day-start-1', '15:00');
+    await page.fill('#day-end-1', '23:00');
+
+    await page.selectOption('#day-type-2', 'night');
+    await page.fill('#day-start-2', '23:00');
+    await page.fill('#day-end-2', '07:00');
+
+    await page.selectOption('#day-type-3', 'custom');
+    await page.fill('#day-label-3', 'Refuerzo');
+    await page.fill('#day-start-3', '09:00');
+    await page.fill('#day-end-3', '17:00');
+
+    await page.selectOption('#day-type-4', 'night');
+    await page.fill('#day-start-4', '22:00');
+    await page.fill('#day-end-4', '06:00');
+
+    await page.selectOption('#day-type-5', 'morning');
+    await page.fill('#day-start-5', '06:30');
+    await page.fill('#day-end-5', '14:30');
+
+    await page.click('#form-cycle-config button[type="submit"]');
+    await page.waitForSelector('#btn-edit-cycle');
+
+    // Verify today shift & summary cards
+    const turnosText = await page.textContent('[data-view="turnos"]');
+    assert.match(turnosText, /Mañana/);
+    assert.match(turnosText, /07:00–15:00/);
+    assert.match(turnosText, /Próximo día libre/);
+    assert.match(turnosText, /Próximo ciclo/);
+    // Night shift crossing midnight displays (+1 día)
+    assert.match(turnosText, /23:00–07:00 \(\+1 día\)/);
+
+    // Add an exception on targetExDate (Day 3 -> normally Noche -> change to Vacaciones / Libre)
+    await page.click(`[data-open-exception="${targetExDate}"]`);
+    await page.waitForSelector('#form-shift-exception');
+    await page.selectOption('#ex-kind', 'vacation');
+    await page.fill('#ex-notes', 'Descanso programado');
+    await page.click('#form-shift-exception button[type="submit"]');
+    await page.waitForFunction(
+      (d) => document.querySelector(`[data-shift-date="${d}"]`)?.innerText.includes('Excepción'),
+      targetExDate
+    );
+
+    // Verify Calendario integration: differentiated colors, no duplicates, exception dot, day selection
+    await page.click('.sidebar-rail [data-nav="calendario"]');
+    await page.waitForSelector('.calendar-grid');
+
+    const calMetrics = await page.evaluate(() => {
+      const cells = [...document.querySelectorAll('.cal-cell')];
+      const dates = cells.map((c) => c.getAttribute('data-cal-date'));
+      return {
+        cellCount: cells.length,
+        uniqueDates: new Set(dates).size,
+        hasMorning: cells.some((c) => c.classList.contains('shift-morning')),
+        hasAfternoon: cells.some((c) => c.classList.contains('shift-afternoon')),
+        hasNight: cells.some((c) => c.classList.contains('shift-night')),
+        hasOff: cells.some((c) => c.classList.contains('shift-off')),
+        exceptionDots: document.querySelectorAll('.cal-exception-dot').length,
+      };
+    });
+    assert.equal(calMetrics.cellCount, calMetrics.uniqueDates);
+    assert.equal(calMetrics.hasMorning, true);
+    assert.equal(calMetrics.hasAfternoon, true);
+    assert.equal(calMetrics.hasNight, true);
+    assert.equal(calMetrics.hasOff, true);
+    assert.equal(calMetrics.exceptionDots, 1);
+
+    // Select modified date in calendar -> verify detail shows original vs exception
+    await page.click(`[data-cal-date="${targetExDate}"]`);
+    const detailText = await page.textContent('#calendar-day-detail');
+    assert.match(detailText, /Vacaciones/);
+    assert.match(detailText, /original: Noche/i);
+
+    // Navigate previous & next month without duplicating events
+    await page.click('#btn-cal-next');
+    await page.click('#btn-cal-prev');
+    await page.click('#btn-cal-today');
+    const afterNavDots = await page.locator('.cal-exception-dot').count();
+    assert.equal(afterNavDots, 1);
+
+    // Verify Visitas remains untouched (no auto-created visits)
+    await page.click('.sidebar-rail [data-nav="visitas"]');
+    await page.waitForSelector('[data-empty-module="visitas"]');
+    const visitsText = await page.textContent('[data-view="visitas"]');
+    assert.match(visitsText, /no crea visitas automáticamente/i);
+
+    await ctx1.close();
+
+    // Device 2: Fresh browser context -> sign in as Camila -> verify persistence from Supabase
+    const ctx2 = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    await ctx2.addInitScript(
+      ({ url, key }) => {
+        window.__SAMITIME_CONFIG__ = { supabaseUrl: url, supabaseAnonKey: key };
+      },
+      { url: mock.url, key: mock.anonKey }
+    );
+    const page2 = await ctx2.newPage();
+    await page2.goto(appUrl, { waitUntil: 'networkidle' });
+    await page2.fill('#login-email', 'camila@samitime.test');
+    await page2.fill('#login-password', 'ClaveSegura123');
+    await page2.click('#form-login button[type="submit"]');
+    await page2.waitForSelector('[data-view="inicio"]');
+
+    await page2.click('.sidebar-rail [data-nav="turnos"]');
+    await page2.waitForSelector('#btn-edit-cycle');
+    const persistedText = await page2.textContent(`[data-shift-date="${targetExDate}"]`);
+    assert.match(persistedText, /Excepción/);
+    assert.match(persistedText, /Vacaciones/);
+
+    // Delete exception and verify original Noche shift is restored
+    await page2.click(`[data-open-exception="${targetExDate}"]`);
+    await page2.waitForSelector('#btn-delete-exception');
+    await page2.click('#btn-delete-exception');
+    await page2.waitForFunction(
+      (d) => !document.querySelector(`[data-shift-date="${d}"]`)?.innerText.includes('Excepción'),
+      targetExDate
+    );
+    const restoredText = await page2.textContent(`[data-shift-date="${targetExDate}"]`);
+    assert.match(restoredText, /Noche/);
+    await ctx2.close();
+
+    // Device 3: User B signs in -> must NOT see User A's cycle
+    const ctxB = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    await ctxB.addInitScript(
+      ({ url, key }) => {
+        window.__SAMITIME_CONFIG__ = { supabaseUrl: url, supabaseAnonKey: key };
+      },
+      { url: mock.url, key: mock.anonKey }
+    );
+    const pageB = await ctxB.newPage();
+    await pageB.goto(appUrl, { waitUntil: 'networkidle' });
+    await pageB.fill('#login-email', 'otro@samitime.test');
+    await pageB.fill('#login-password', 'ClaveSegura123');
+    await pageB.click('#form-login button[type="submit"]');
+    await pageB.waitForSelector('[data-view="inicio"]');
+    await pageB.click('.sidebar-rail [data-nav="turnos"]');
+    await pageB.waitForSelector('#form-cycle-config'); // Empty configurator, zero leak of Camila's cycle
+    await ctxB.close();
+
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+}
+
+async function runStage2Iphone(appUrl, mock) {
+  const browser = await webkit.launch({ headless: true });
+  try {
+    const ctx = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+    });
+    await ctx.addInitScript(
+      ({ url, key }) => {
+        window.__SAMITIME_CONFIG__ = { supabaseUrl: url, supabaseAnonKey: key };
+      },
+      { url: mock.url, key: mock.anonKey }
+    );
+    const page = await ctx.newPage();
+    await page.goto(appUrl, { waitUntil: 'networkidle' });
+    await page.fill('#login-email', 'camila@samitime.test');
+    await page.fill('#login-password', 'ClaveSegura123');
+    await page.click('#form-login button[type="submit"]');
+    await page.waitForSelector('[data-view="inicio"]');
+
+    // Check Mis turnos & Calendario on iPhone 390px without horizontal overflow
+    await page.click('.bottom-nav [data-nav="turnos"]');
+    await page.waitForSelector('[data-view="turnos"]');
+    const overflowTurnos = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth
+    );
+    assert.equal(overflowTurnos, false, 'Mis turnos must fit cleanly on iPhone 390px');
+
+    await page.click('.bottom-nav [data-nav="calendario"]');
+    await page.waitForSelector('.calendar-grid');
+    const overflowCal = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth
+    );
+    assert.equal(overflowCal, false, 'Calendario must fit cleanly on iPhone 390px');
+
+    await ctx.close();
+  } finally {
+    await browser.close();
+  }
+}
+
+async function main() {
+  const mock = await createMockSupabaseServer();
+  mock.seedUser({
+    email: 'camila@samitime.test',
+    password: 'ClaveSegura123',
+    fullName: 'Camila Soto',
+  });
+  mock.seedUser({
+    email: 'otro@samitime.test',
+    password: 'ClaveSegura123',
+    fullName: 'Otro Usuario',
+  });
+
+  const appServer = await createStaticServer({ port: 0 });
+  try {
+    await runStage2Desktop(appServer.url, mock);
+    await runStage2Iphone(appServer.url, mock);
+    console.log('E2E STAGE 2 PASS: 6x2 shifts, exceptions, calendar, RLS isolation, cross-device persistence, and iPhone layout verified.');
+  } finally {
+    await appServer.close();
+    await mock.close();
+  }
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

@@ -14,6 +14,11 @@ const initialState = {
     ok: false,
     message: 'Sin verificar',
   },
+  shifts: {
+    loaded: false,
+    cycle: null,
+    exceptions: [],
+  },
   pwa: {
     canInstall: false,
     isStandalone: false,

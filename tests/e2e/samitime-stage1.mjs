@@ -64,12 +64,11 @@ async function runDesktopAndAndroidSuite(appUrl, mock) {
     await page.click('#form-login button[type="submit"]');
     await page.waitForSelector('[data-view="inicio"]');
 
-    // Verify individual mode & reserved Sami character slot (without invented anime character)
+    // Verify individual mode & active Sami character sprite
     const homeText = await page.textContent('[data-view="inicio"]');
     assert.match(homeText, /Modo individual/i);
-    assert.match(homeText, /Espacio reservado para Sami/i);
-    const slotImages = await page.locator('#sami-character-slot img').count();
-    assert.equal(slotImages, 0);
+    const slotImages = await page.locator('#sami-character-slot img.sami-sprite-img').count();
+    assert.equal(slotImages, 1);
 
     // Verify session persistence across full page reload
     await page.reload({ waitUntil: 'networkidle' });
@@ -98,15 +97,15 @@ async function runDesktopAndAndroidSuite(appUrl, mock) {
     );
     assert.equal(crossReadCount, 0, 'Authenticated User A must get 0 rows for Household B');
 
-    // Verify navigation across all 4 sections + empty states + Settings
+    // Verify navigation across all 4 sections + Settings
     await page.click('.sidebar-rail [data-nav="calendario"]');
-    await page.waitForSelector('[data-empty-module="calendario"]');
+    await page.waitForSelector('[data-view="calendario"]');
 
     await page.click('.sidebar-rail [data-nav="visitas"]');
     await page.waitForSelector('[data-empty-module="visitas"]');
 
     await page.click('.sidebar-rail [data-nav="turnos"]');
-    await page.waitForSelector('[data-empty-module="turnos"]');
+    await page.waitForSelector('[data-view="turnos"]');
 
     await page.click('.sidebar-rail [data-nav="configuracion"]');
     await page.waitForSelector('[data-view="configuracion"]');
