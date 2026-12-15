@@ -38,7 +38,17 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
       user_id: userId,
       role,
       status: 'active',
+      joined_at: new Date().toISOString(),
     });
+    const hh = db.households.find((h) => h.id === householdId);
+    if (hh) hh.kind = 'family';
+    const profMember = db.profiles.find((p) => p.id === userId);
+    if (profMember) {
+      profMember.active_mode = 'family';
+      profMember.default_household_id = householdId;
+    }
+    const profOwner = db.profiles.find((p) => p.id === hh?.owner_id);
+    if (profOwner) profOwner.active_mode = 'family';
   }
 
   function seedUser({ id, email, password, fullName = '', householdName = 'Mi espacio personal' }) {
@@ -658,6 +668,257 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
           sendJson(res, 200, [target]);
           return;
         }
+      }
+
+      if (table === 'invitations') {
+        if (req.method === 'GET') {
+          const eqHh = url.searchParams.get('household_id')?.replace(/^eq\./, '');
+          const rows = db.invitations.filter((inv) => {
+            const hh = db.households.find((h) => h.id === inv.household_id);
+            const isAdmin =
+              hh?.owner_id === uid ||
+              db.household_members.some(
+                (m) => m.household_id === inv.household_id && m.user_id === uid && m.status === 'active' && ['owner', 'admin'].includes(m.role)
+              );
+            return isAdmin && (!eqHh || inv.household_id === eqHh);
+          });
+          sendJson(res, 200, rows);
+          return;
+        }
+      }
+
+      if (table === 'rpc/create_household_invitation' && req.method === 'POST') {
+        const body = await readBody(req);
+        const hh = db.households.find((h) => h.id === body.p_household_id);
+        const actor = [...users.values()].find((u) => u.id === uid);
+        const email = String(body.p_invited_email || '').trim().toLowerCase();
+        if (!hh || hh.owner_id !== uid) {
+          sendJson(res, 403, { message: 'Solo el administrador del hogar puede invitar miembros.' });
+          return;
+        }
+        if (!email || !email.includes('@') || email === actor?.email) {
+          sendJson(res, 400, { message: 'Correo de invitación inválido.' });
+          return;
+        }
+        for (const inv of db.invitations) {
+          if (inv.household_id === hh.id && inv.invited_email === email && inv.status === 'pending') {
+            inv.status = 'revoked';
+          }
+        }
+        const rawToken = crypto.randomBytes(24).toString('hex');
+        const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+        const expiresAt = new Date(Date.now() + Number(body.p_expires_days || 7) * 86400000).toISOString();
+        const inv = {
+          id: crypto.randomUUID(),
+          household_id: hh.id,
+          invited_by: uid,
+          invited_email: email,
+          role: body.p_role || 'member',
+          token_hash: tokenHash,
+          status: 'pending',
+          expires_at: expiresAt,
+          created_at: new Date().toISOString(),
+        };
+        db.invitations.push(inv);
+        sendJson(res, 200, {
+          invitation_id: inv.id,
+          raw_token: rawToken,
+          invited_email: email,
+          status: 'pending',
+          expires_at: expiresAt,
+        });
+        return;
+      }
+
+      if (table === 'rpc/lookup_household_invitation' && req.method === 'POST') {
+        const body = await readBody(req);
+        const actor = [...users.values()].find((u) => u.id === uid);
+        const hash = crypto.createHash('sha256').update(String(body.p_raw_token || '').trim()).digest('hex');
+        const inv = db.invitations.find((i) => i.token_hash === hash);
+        if (!inv) {
+          sendJson(res, 200, { found: false, reason: 'Invitación no encontrada o enlace inválido.' });
+          return;
+        }
+        if (inv.status === 'pending' && new Date(inv.expires_at).getTime() <= Date.now()) {
+          inv.status = 'expired';
+        }
+        const hh = db.households.find((h) => h.id === inv.household_id);
+        const inviter = db.profiles.find((p) => p.id === inv.invited_by);
+        sendJson(res, 200, {
+          found: true,
+          invitation_id: inv.id,
+          household_name: hh?.name || 'Hogar familiar',
+          inviter_name: inviter?.display_name || inviter?.full_name || 'Administrador',
+          invited_email: inv.invited_email,
+          email_matches: actor?.email === inv.invited_email,
+          role: inv.role,
+          status: inv.status,
+          expires_at: inv.expires_at,
+        });
+        return;
+      }
+
+      if (table === 'rpc/respond_household_invitation' && req.method === 'POST') {
+        const body = await readBody(req);
+        const actor = [...users.values()].find((u) => u.id === uid);
+        const hash = crypto.createHash('sha256').update(String(body.p_raw_token || '').trim()).digest('hex');
+        const inv = db.invitations.find((i) => i.token_hash === hash);
+        if (!inv) {
+          sendJson(res, 400, { message: 'Invitación inválida o inexistente.' });
+          return;
+        }
+        if (inv.status === 'pending' && new Date(inv.expires_at).getTime() <= Date.now()) {
+          inv.status = 'expired';
+          sendJson(res, 400, { message: 'Esta invitación expiró.' });
+          return;
+        }
+        if (inv.status !== 'pending') {
+          sendJson(res, 400, { message: `Esta invitación ya fue utilizada o cancelada (estado: ${inv.status}).` });
+          return;
+        }
+        if (actor?.email !== inv.invited_email) {
+          sendJson(res, 403, { message: `Solo el correo destinatario (${inv.invited_email}) puede responder esta invitación.` });
+          return;
+        }
+        if (body.p_decision === 'reject') {
+          inv.status = 'rejected';
+          inv.responded_by = uid;
+          inv.responded_at = new Date().toISOString();
+          sendJson(res, 200, { status: 'rejected', household_id: inv.household_id });
+          return;
+        }
+        inv.status = 'accepted';
+        inv.accepted_by = uid;
+        inv.accepted_at = new Date().toISOString();
+        const existingMember = db.household_members.find(
+          (m) => m.household_id === inv.household_id && m.user_id === uid
+        );
+        if (existingMember) {
+          existingMember.status = 'active';
+          existingMember.role = inv.role;
+          existingMember.joined_at = new Date().toISOString();
+        } else {
+          db.household_members.push({
+            id: crypto.randomUUID(),
+            household_id: inv.household_id,
+            user_id: uid,
+            role: inv.role,
+            status: 'active',
+            joined_at: new Date().toISOString(),
+          });
+        }
+        const hh = db.households.find((h) => h.id === inv.household_id);
+        if (hh) hh.kind = 'family';
+        const profActor = db.profiles.find((p) => p.id === uid);
+        if (profActor) {
+          profActor.active_mode = 'family';
+          profActor.default_household_id = inv.household_id;
+        }
+        const profOwner = db.profiles.find((p) => p.id === hh?.owner_id);
+        if (profOwner) profOwner.active_mode = 'family';
+        sendJson(res, 200, { status: 'accepted', household_id: inv.household_id });
+        return;
+      }
+
+      if (table === 'rpc/cancel_household_invitation' && req.method === 'POST') {
+        const body = await readBody(req);
+        const inv = db.invitations.find((i) => i.id === body.p_invitation_id);
+        const hh = inv ? db.households.find((h) => h.id === inv.household_id) : null;
+        if (!inv || hh?.owner_id !== uid) {
+          sendJson(res, 403, { message: 'No tienes permiso para cancelar esta invitación.' });
+          return;
+        }
+        if (inv.status === 'pending') inv.status = 'revoked';
+        sendJson(res, 200, true);
+        return;
+      }
+
+      if (table === 'rpc/revoke_household_member' && req.method === 'POST') {
+        const body = await readBody(req);
+        const hh = db.households.find((h) => h.id === body.p_household_id);
+        if (!hh || hh.owner_id !== uid || body.p_member_user_id === uid) {
+          sendJson(res, 403, { message: 'No autorizado para revocar miembro.' });
+          return;
+        }
+        for (const m of db.household_members) {
+          if (m.household_id === hh.id && m.user_id === body.p_member_user_id && m.status === 'active') {
+            m.status = 'revoked';
+            m.revoked_by = uid;
+            m.revoked_at = new Date().toISOString();
+          }
+        }
+        const revokedProf = db.profiles.find((p) => p.id === body.p_member_user_id);
+        const personalHh = db.households.find((h) => h.owner_id === body.p_member_user_id);
+        if (revokedProf) {
+          revokedProf.active_mode = 'individual';
+          revokedProf.default_household_id = personalHh?.id || null;
+        }
+        const remaining = db.household_members.filter(
+          (m) => m.household_id === hh.id && m.user_id !== hh.owner_id && m.status === 'active'
+        );
+        if (remaining.length === 0) {
+          hh.kind = 'personal';
+          const ownerProf = db.profiles.find((p) => p.id === hh.owner_id);
+          if (ownerProf) ownerProf.active_mode = 'individual';
+        }
+        sendJson(res, 200, true);
+        return;
+      }
+
+      if (table === 'rpc/switch_to_individual_mode' && req.method === 'POST') {
+        const body = await readBody(req);
+        const hh = db.households.find((h) => h.id === body.p_household_id);
+        if (!hh || hh.owner_id !== uid) {
+          sendJson(res, 403, { message: 'Solo el propietario puede volver a modo individual.' });
+          return;
+        }
+        for (const m of db.household_members) {
+          if (m.household_id === hh.id && m.user_id !== uid && m.status === 'active') {
+            m.status = 'revoked';
+            const rp = db.profiles.find((p) => p.id === m.user_id);
+            const ph = db.households.find((h) => h.owner_id === m.user_id);
+            if (rp) {
+              rp.active_mode = 'individual';
+              rp.default_household_id = ph?.id || null;
+            }
+          }
+        }
+        for (const inv of db.invitations) {
+          if (inv.household_id === hh.id && inv.status === 'pending') inv.status = 'revoked';
+        }
+        hh.kind = 'personal';
+        const op = db.profiles.find((p) => p.id === uid);
+        if (op) op.active_mode = 'individual';
+        sendJson(res, 200, true);
+        return;
+      }
+
+      if (table === 'rpc/get_household_availability_summary' && req.method === 'POST') {
+        const body = await readBody(req);
+        if (!isHouseholdMember(body.p_household_id, uid)) {
+          sendJson(res, 403, { message: 'No perteneces a este hogar.' });
+          return;
+        }
+        const hh = db.households.find((h) => h.id === body.p_household_id);
+        const cycle = db.shift_cycles.find((c) => c.user_id === hh?.owner_id && c.is_active);
+        if (!cycle || cycle.shift_sharing_mode !== 'availability_only') {
+          sendJson(res, 200, []);
+          return;
+        }
+        const out = [];
+        const startMs = Date.parse(`${body.p_start_date}T00:00:00Z`);
+        const endMs = Date.parse(`${body.p_end_date}T00:00:00Z`);
+        const baseMs = Date.parse(`${cycle.start_date}T00:00:00Z`);
+        for (let cur = startMs; cur <= endMs && out.length < 62; cur += 86400000) {
+          const dStr = new Date(cur).toISOString().slice(0, 10);
+          const diff = Math.round((cur - baseMs) / 86400000);
+          const cDay = (((diff % 8) + 8) % 8) + 1;
+          const ex = db.shift_exceptions.find((e) => e.user_id === hh.owner_id && e.exception_date === dStr);
+          const isAvail = ex ? ex.shift_type === 'off' : cDay >= 7;
+          out.push({ availability_date: dStr, availability_status: isAvail ? 'available' : 'unavailable' });
+        }
+        sendJson(res, 200, out);
+        return;
       }
 
       if (table === 'activity_exceptions') {

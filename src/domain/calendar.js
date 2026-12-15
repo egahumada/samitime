@@ -9,6 +9,7 @@ import {
   toLocalDateString,
 } from './shifts.js';
 import { expandActivitiesForDates } from './activities.js';
+import { normalizeAvailabilitySummaryToCalendarEvents } from './household.js';
 
 export const CALENDAR_FILTER_KEYS = ['shifts', 'free', 'visits', 'school', 'soccer', 'other'];
 
@@ -280,6 +281,7 @@ export function getCalendarEventsForDates(
     pickups = [],
     sportsActivities = [],
     activityExceptions = [],
+    availability = [],
     filters = DEFAULT_CALENDAR_FILTERS,
   } = {}
 ) {
@@ -290,6 +292,13 @@ export function getCalendarEventsForDates(
   for (const dateStr of dateSet) {
     const shiftEv = buildShiftCalendarEvent(dateStr, cycle, exMap);
     if (shiftEv) all.push(shiftEv);
+  }
+
+  // Solo si el usuario no tiene su propio ciclo privado en esa fecha, muestra resumen de disponibilidad autorizado
+  if (!cycle && Array.isArray(availability) && availability.length > 0) {
+    for (const avEv of normalizeAvailabilitySummaryToCalendarEvents(availability)) {
+      if (dateSet.has(avEv.date)) all.push(avEv);
+    }
   }
 
   for (const v of visits || []) {

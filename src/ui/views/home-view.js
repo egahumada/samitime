@@ -54,7 +54,8 @@ export function renderHomeView(state) {
     state.session?.user?.email?.split('@')[0] ||
     'Sami';
 
-  const personalHousehold = state.households?.[0] || null;
+  const personalHousehold = state.activeHousehold || state.households?.[0] || null;
+  const isShared = Boolean(state.isSharedActive);
   const connOk = state.supabaseStatus?.ok;
   const todayStr = toLocalDateString();
   const summary = state.shifts?.cycle
@@ -80,10 +81,14 @@ export function renderHomeView(state) {
   return `
     <section class="content-area" data-view="inicio">
       <div class="page-header">
-        <span class="page-eyebrow">Etapa 2 • Mis turnos 6×2</span>
+        <span class="page-eyebrow">Etapa 6 • ${isShared ? 'Modo compartido' : 'Modo individual'}</span>
         <h1 class="page-title">Hola, ${escapeHtml(displayName)}</h1>
         <p class="page-lead">
-          Tu espacio en SamiTime está activo en modo individual y sincronizado con Supabase.
+          ${
+            isShared
+              ? 'Tu hogar está en modo compartido con permisos diferenciados y turnos laborales protegidos.'
+              : 'Tu espacio en SamiTime está activo en modo individual y sincronizado con Supabase.'
+          }
         </p>
       </div>
 
@@ -91,10 +96,14 @@ export function renderHomeView(state) {
         <article class="card card-hero">
           <div class="card-header">
             <h2 class="card-title">Espacio activo</h2>
-            <span class="status-pill status-success">Modo individual</span>
+            <span class="status-pill status-success">${isShared ? 'Modo compartido' : 'Modo individual'}</span>
           </div>
           <p class="card-muted">
-            ${escapeHtml(personalHousehold?.name || 'Mi espacio personal')} está configurado de forma privada. Tus horarios laborales solo son visibles para ti.
+            ${
+              isShared
+                ? `${escapeHtml(personalHousehold?.name || 'Hogar familiar')} comparte visitas y actividades autorizadas. Los horarios laborales detallados siguen siendo privados.`
+                : `${escapeHtml(personalHousehold?.name || 'Mi espacio personal')} está configurado de forma privada. Puedes activar el modo compartido desde Configuración cuando desees.`
+            }
           </p>
           <button type="button" class="btn btn-hero" data-nav="turnos">
             ${iconSvg('shifts', 20)}

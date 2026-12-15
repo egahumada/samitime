@@ -179,6 +179,16 @@ export function renderAuthView(state, authUi = {}) {
         </div>
 
         ${
+          authUi.hasPendingInvite
+            ? `
+              <div class="alert-box status-success">
+                Tienes una invitación familiar pendiente. Inicia sesión o crea tu cuenta con el correo invitado para revisarla.
+              </div>
+            `
+            : ''
+        }
+
+        ${
           !state.recoveryMode
             ? `
             <div class="auth-tabs" role="tablist" aria-label="Opciones de acceso">

@@ -66,6 +66,18 @@ import {
   upsertActivityException,
 } from './services/activities-db.js';
 import { WEEKDAYS, resolvePickupBy } from './domain/activities.js';
+import { resolveActiveHouseholdState } from './domain/household.js';
+import {
+  cancelHouseholdInvitation,
+  createHouseholdInvitation,
+  getHouseholdAccessOverview,
+  getHouseholdAvailabilitySummary,
+  lookupHouseholdInvitation,
+  respondHouseholdInvitation,
+  revokeHouseholdMember,
+  switchToIndividualMode,
+  updateShiftSharingMode,
+} from './services/household-db.js';
 import { renderBottomNav, renderSidebar, renderTopBar } from './ui/components/navigation.js';
 import { showToast } from './ui/components/toast.js';
 import { renderAuthView } from './ui/views/auth-view.js';
@@ -75,6 +87,9 @@ import { renderCalendarView } from './ui/views/calendar-view.js';
 import { renderVisitsView } from './ui/views/visits-view.js';
 import { renderActivitiesView } from './ui/views/activities-view.js';
 import { renderSettingsView } from './ui/views/settings-view.js';
+import { renderInviteModal } from './ui/views/invite-modal.js';
+
+const PENDING_INVITE_KEY = 'samitime.pending_invite_token';
 
 const VALID_ROUTES = new Set(['inicio', 'calendario', 'visitas', 'turnos', 'actividades', 'configuracion']);
 
@@ -84,6 +99,7 @@ let authUiState = {
   feedback: null,
   email: '',
   canResend: false,
+  hasPendingInvite: false,
 };
 
 function createDefaultCalendarUi({ preservePreferences = false } = {}) {
@@ -139,6 +155,47 @@ let activitiesUiState = {
   exceptionContext: null,
 };
 
+let settingsUiState = {
+  busy: false,
+  selectedMode: null,
+  lastCreatedInvite: null,
+};
+
+function getCurrentHouseholdId() {
+  const st = getState();
+  return st.activeHousehold?.id || st.households?.[0]?.id || null;
+}
+
+function capturePendingInviteFromUrl() {
+  if (typeof window === 'undefined') return null;
+  const params = new URLSearchParams(window.location.search || '');
+  const rawToken = params.get('invite');
+  if (rawToken && rawToken.trim()) {
+    try {
+      sessionStorage.setItem(PENDING_INVITE_KEY, rawToken.trim());
+    } catch {
+      // Ignore storage error
+    }
+    params.delete('invite');
+    const qs = params.toString();
+    window.history.replaceState({}, document.title, window.location.pathname + (qs ? `?${qs}` : '') + window.location.hash);
+    return rawToken.trim();
+  }
+  try {
+    return sessionStorage.getItem(PENDING_INVITE_KEY) || null;
+  } catch {
+    return null;
+  }
+}
+
+function clearPendingInviteToken() {
+  try {
+    sessionStorage.removeItem(PENDING_INVITE_KEY);
+  } catch {
+    // Ignore
+  }
+}
+
 function getRouteFromHash() {
   const raw = (window.location.hash || '').replace(/^#\/?/, '').trim();
   return VALID_ROUTES.has(raw) ? raw : 'inicio';
@@ -152,9 +209,12 @@ function navigateTo(route) {
   setState({ route: target });
 }
 
-async function loadUserShifts(session, householdId = null) {
+async function loadUserShifts(session, householdId = null, isSharedActive = false) {
   try {
-    const [cycle, exceptions, visitsData, activitiesData] = await Promise.all([
+    const todayStr = toLocalDateString();
+    const startAvail = addDays(todayStr, -14);
+    const endAvail = addDays(todayStr, 45);
+    const [cycle, exceptions, visitsData, activitiesData, accessData, availData] = await Promise.all([
       getActiveShiftCycle(session),
       getShiftExceptions(session),
       getVisitsWorkspaceData(session, { householdId }).catch(() => ({
@@ -169,6 +229,17 @@ async function loadUserShifts(session, householdId = null) {
         sportsActivities: [],
         activityExceptions: [],
       })),
+      getHouseholdAccessOverview(session, householdId).catch(() => ({
+        members: [],
+        invitations: [],
+      })),
+      isSharedActive
+        ? getHouseholdAvailabilitySummary(session, {
+            householdId,
+            startDate: startAvail,
+            endDate: endAvail,
+          }).catch(() => [])
+        : Promise.resolve([]),
     ]);
     setState({
       shifts: {
@@ -190,6 +261,11 @@ async function loadUserShifts(session, householdId = null) {
         sportsActivities: activitiesData.sportsActivities || [],
         activityExceptions: activitiesData.activityExceptions || [],
       },
+      householdAccess: {
+        loaded: true,
+        members: accessData.members || [],
+        invitations: accessData.invitations || [],
+      },
       calendarSources: {
         loaded: true,
         visits: visitsData.visits || [],
@@ -198,6 +274,7 @@ async function loadUserShifts(session, householdId = null) {
         pickups: activitiesData.pickups || [],
         sportsActivities: activitiesData.sportsActivities || [],
         activityExceptions: activitiesData.activityExceptions || [],
+        availability: availData || [],
       },
     });
   } catch {
@@ -221,19 +298,25 @@ async function loadUserShifts(session, householdId = null) {
         sportsActivities: [],
         activityExceptions: [],
       },
+      householdAccess: {
+        loaded: true,
+        members: [],
+        invitations: [],
+      },
       calendarSources: {
         loaded: true,
         visits: [],
         activities: [],
+        availability: [],
       },
     });
   }
 }
 
 async function refreshActivitiesState() {
-  const { session, households } = getState();
+  const { session } = getState();
   if (!session?.access_token) return;
-  const householdId = households?.[0]?.id || null;
+  const householdId = getCurrentHouseholdId();
   const data = await getActivitiesWorkspaceData(session, { householdId });
   setState({
     activities: {
@@ -254,9 +337,9 @@ async function refreshActivitiesState() {
 }
 
 async function refreshVisitsState() {
-  const { session, households } = getState();
+  const { session } = getState();
   if (!session?.access_token) return;
-  const householdId = households?.[0]?.id || null;
+  const householdId = getCurrentHouseholdId();
   const visitsData = await getVisitsWorkspaceData(session, { householdId });
   setState({
     visits: {
@@ -281,13 +364,30 @@ async function hydrateAuthenticatedUser(session) {
       applyTheme(preferredTheme);
       setState({ theme: preferredTheme });
     }
+    const hhState = resolveActiveHouseholdState(session.user?.id, profile, households);
     setState({
       session,
       profile,
       households,
-      activeMode: profile?.active_mode || 'individual',
+      activeHousehold: hhState.activeHousehold,
+      isSharedActive: hhState.isSharedActive,
+      isHouseholdOwner: hhState.isOwner,
+      householdRole: hhState.myRole,
+      activeMode: hhState.effectiveMode,
     });
-    await loadUserShifts(session, households?.[0]?.id || null);
+    await loadUserShifts(session, hhState.activeHousehold?.id || null, hhState.isSharedActive);
+
+    const pendingToken = capturePendingInviteFromUrl();
+    if (pendingToken) {
+      try {
+        const preview = await lookupHouseholdInvitation(session, pendingToken);
+        setState({ pendingInvite: { ...preview, raw_token: pendingToken } });
+      } catch (err) {
+        setState({
+          pendingInvite: { found: false, reason: err.message, raw_token: pendingToken },
+        });
+      }
+    }
   } catch (err) {
     setState({
       session,
@@ -298,6 +398,10 @@ async function hydrateAuthenticatedUser(session) {
         active_mode: 'individual',
       },
       households: [],
+      activeHousehold: null,
+      isSharedActive: false,
+      isHouseholdOwner: true,
+      householdRole: 'owner',
       activeMode: 'individual',
     });
     showToast(err.message || 'Sesión iniciada, pero faltó sincronizar perfil.', { variant: 'error' });
@@ -350,7 +454,7 @@ function render(state) {
   } else if (state.route === 'actividades') {
     viewHtml = renderActivitiesView(state, activitiesUiState);
   } else if (state.route === 'configuracion') {
-    viewHtml = renderSettingsView(state);
+    viewHtml = renderSettingsView(state, settingsUiState);
   } else {
     viewHtml = renderHomeView(state);
   }
@@ -363,6 +467,7 @@ function render(state) {
         <main id="main-content">${viewHtml}</main>
       </div>
       ${renderBottomNav(state)}
+      ${renderInviteModal(state, settingsUiState.busy)}
     </div>
   `;
 
@@ -442,7 +547,7 @@ function bindEvents() {
       authUiState = { mode: 'login', busy: false, feedback: null, email: '', canResend: false };
       await hydrateAuthenticatedUser(session);
       await logAuditEvent(session, {
-        householdId: getState().households?.[0]?.id || null,
+        householdId: getCurrentHouseholdId(),
         action: 'auth.login',
         entityType: 'session',
       }).catch(() => {});
@@ -606,7 +711,7 @@ function bindEvents() {
         display_name: displayName || fullName.split(/\s+/)[0] || '',
       });
       await logAuditEvent(session, {
-        householdId: households?.[0]?.id || null,
+        householdId: getCurrentHouseholdId(),
         action: 'profile.updated',
         entityType: 'profile',
         entityId: session.user?.id || null,
@@ -631,10 +736,10 @@ function bindEvents() {
   });
 
   document.getElementById('btn-logout')?.addEventListener('click', async () => {
-    const { session, households } = getState();
+    const { session } = getState();
     if (session) {
       await logAuditEvent(session, {
-        householdId: households?.[0]?.id || null,
+        householdId: getCurrentHouseholdId(),
         action: 'auth.logout',
         entityType: 'session',
       }).catch(() => {});
@@ -673,14 +778,26 @@ function bindEvents() {
       sportDraft: null,
       exceptionContext: null,
     };
+    settingsUiState = {
+      busy: false,
+      selectedMode: null,
+      lastCreatedInvite: null,
+    };
     setState({
       session: null,
       profile: null,
       households: [],
+      activeHousehold: null,
+      isSharedActive: false,
+      isHouseholdOwner: true,
+      householdRole: 'owner',
+      activeMode: 'individual',
+      householdAccess: { loaded: false, members: [], invitations: [] },
+      pendingInvite: null,
       shifts: { loaded: false, cycle: null, exceptions: [] },
       visits: { loaded: false, items: [], versionsByVisit: {}, eventsByVisit: {}, actorNames: {} },
       activities: { loaded: false, school: null, pickups: [], sportsActivities: [], activityExceptions: [] },
-      calendarSources: { loaded: false, visits: [], activities: [] },
+      calendarSources: { loaded: false, visits: [], activities: [], availability: [] },
       recoveryMode: false,
       route: 'inicio',
     });
@@ -691,6 +808,7 @@ function bindEvents() {
   bindShiftsAndCalendarEvents();
   bindVisitsEvents();
   bindActivitiesEvents();
+  bindSettingsAndInviteEvents();
 }
 
 function readCycleDraftFromForm() {
@@ -801,7 +919,7 @@ function bindShiftsAndCalendarEvents() {
 
   document.getElementById('form-cycle-config')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const { session, households, shifts } = getState();
+    const { session, shifts } = getState();
     if (!session) return;
     const { startDate, pattern } = readCycleDraftFromForm();
 
@@ -811,7 +929,7 @@ function bindShiftsAndCalendarEvents() {
     try {
       const saved = await saveShiftCycle(session, {
         id: shifts?.cycle?.id || null,
-        householdId: households?.[0]?.id || null,
+        householdId: getCurrentHouseholdId(),
         startDate,
         patternDays: pattern,
       });
@@ -873,7 +991,7 @@ function bindShiftsAndCalendarEvents() {
 
   document.getElementById('form-shift-exception')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const { session, households, shifts } = getState();
+    const { session, shifts } = getState();
     if (!session || !shifts?.cycle?.id) return;
 
     const form = new FormData(e.currentTarget);
@@ -900,7 +1018,7 @@ function bindShiftsAndCalendarEvents() {
     try {
       await upsertShiftException(session, {
         cycleId: shifts.cycle.id,
-        householdId: households?.[0]?.id || null,
+        householdId: getCurrentHouseholdId(),
         exceptionDate,
         kind,
         shiftType,
@@ -928,7 +1046,7 @@ function bindShiftsAndCalendarEvents() {
 
   document.getElementById('btn-delete-exception')?.addEventListener('click', async (e) => {
     const exceptionDate = e.currentTarget.getAttribute('data-exception-date');
-    const { session, households } = getState();
+    const { session } = getState();
     if (!session || !exceptionDate) return;
 
     shiftsUiState = { ...shiftsUiState, busy: true };
@@ -937,7 +1055,7 @@ function bindShiftsAndCalendarEvents() {
     try {
       await deleteShiftException(session, {
         exceptionDate,
-        householdId: households?.[0]?.id || null,
+        householdId: getCurrentHouseholdId(),
       });
       const exceptions = await getShiftExceptions(session);
       shiftsUiState = { ...shiftsUiState, busy: false };
@@ -1149,8 +1267,8 @@ function bindVisitsEvents() {
 
   document.getElementById('form-visit-proposal')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const { session, households, visits } = getState();
-    const householdId = households?.[0]?.id || null;
+    const { session, visits } = getState();
+    const householdId = getCurrentHouseholdId();
     if (!session || !householdId) {
       showToast('No hay espacio familiar activo.', { variant: 'error' });
       return;
@@ -1424,8 +1542,8 @@ function bindActivitiesEvents() {
 
   document.getElementById('form-school-config')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const { session, households } = getState();
-    const householdId = households?.[0]?.id || null;
+    const { session } = getState();
+    const householdId = getCurrentHouseholdId();
     if (!session || !householdId) return;
 
     const form = new FormData(e.currentTarget);
@@ -1498,8 +1616,8 @@ function bindActivitiesEvents() {
 
   document.getElementById('form-school-pickup')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const { session, households } = getState();
-    const householdId = households?.[0]?.id || null;
+    const { session } = getState();
+    const householdId = getCurrentHouseholdId();
     if (!session || !householdId) return;
 
     const form = new FormData(e.currentTarget);
@@ -1594,8 +1712,8 @@ function bindActivitiesEvents() {
 
   document.getElementById('form-sport-activity')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const { session, households, activities } = getState();
-    const householdId = households?.[0]?.id || null;
+    const { session, activities } = getState();
+    const householdId = getCurrentHouseholdId();
     if (!session || !householdId) return;
 
     const form = new FormData(e.currentTarget);
@@ -1704,8 +1822,8 @@ function bindActivitiesEvents() {
 
   document.getElementById('form-activity-exception')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const { session, households } = getState();
-    const householdId = households?.[0]?.id || null;
+    const { session } = getState();
+    const householdId = getCurrentHouseholdId();
     if (!session || !householdId) return;
 
     const form = new FormData(e.currentTarget);
@@ -1736,8 +1854,220 @@ function bindActivitiesEvents() {
   });
 }
 
+function bindSettingsAndInviteEvents() {
+  document.getElementById('btn-mode-individual')?.addEventListener('click', () => {
+    settingsUiState = { ...settingsUiState, selectedMode: 'individual' };
+    render(getState());
+  });
+
+  document.getElementById('btn-mode-shared')?.addEventListener('click', () => {
+    settingsUiState = { ...settingsUiState, selectedMode: 'family' };
+    render(getState());
+  });
+
+  document.getElementById('form-create-invitation')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const { session } = getState();
+    const householdId = getCurrentHouseholdId();
+    if (!session || !householdId) return;
+
+    const form = new FormData(e.currentTarget);
+    const invitedEmail = String(form.get('invitedEmail') || '').trim();
+    settingsUiState = { ...settingsUiState, busy: true };
+    render(getState());
+
+    try {
+      const created = await createHouseholdInvitation(session, {
+        householdId,
+        invitedEmail,
+        role: 'member',
+        expiresDays: 7,
+      });
+      const access = await getHouseholdAccessOverview(session, householdId);
+      settingsUiState = {
+        ...settingsUiState,
+        busy: false,
+        selectedMode: 'family',
+        lastCreatedInvite: created,
+      };
+      setState({ householdAccess: { loaded: true, ...access } });
+      showToast('Enlace de invitación generado.');
+    } catch (err) {
+      settingsUiState = { ...settingsUiState, busy: false };
+      render(getState());
+      showToast(err.message || 'No se pudo generar la invitación.', { variant: 'error' });
+    }
+  });
+
+  document.getElementById('btn-copy-invite-link')?.addEventListener('click', async () => {
+    const val = document.getElementById('generated-invite-link')?.value || '';
+    try {
+      await navigator.clipboard?.writeText(val);
+      showToast('Enlace copiado al portapapeles.');
+    } catch {
+      showToast('Copia manualmente el enlace de arriba.', { variant: 'warning' });
+    }
+  });
+
+  document.querySelectorAll('[data-cancel-invitation]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const invId = btn.getAttribute('data-cancel-invitation');
+      const { session } = getState();
+      const householdId = getCurrentHouseholdId();
+      try {
+        await cancelHouseholdInvitation(session, invId);
+        const access = await getHouseholdAccessOverview(session, householdId);
+        settingsUiState = { ...settingsUiState, lastCreatedInvite: null };
+        setState({ householdAccess: { loaded: true, ...access } });
+        showToast('Invitación cancelada.');
+      } catch (err) {
+        showToast(err.message, { variant: 'error' });
+      }
+    });
+  });
+
+  document.querySelectorAll('[data-reinvite-email]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const email = btn.getAttribute('data-reinvite-email') || '';
+      const inp = document.getElementById('invite-email');
+      if (inp) {
+        inp.value = email;
+        inp.focus();
+      }
+    });
+  });
+
+  document.querySelectorAll('[data-revoke-member]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const memberId = btn.getAttribute('data-revoke-member');
+      const memberName = btn.getAttribute('data-revoke-name') || 'este miembro';
+      const { session } = getState();
+      const householdId = getCurrentHouseholdId();
+      if (!memberId || !householdId) return;
+
+      if (
+        typeof window !== 'undefined' &&
+        typeof window.confirm === 'function' &&
+        !window.confirm(
+          `¿Revocar el acceso compartido de ${memberName}? Se conservarán todas las visitas, actividades e historial.`
+        )
+      ) {
+        return;
+      }
+
+      try {
+        await revokeHouseholdMember(session, { householdId, memberUserId: memberId });
+        await hydrateAuthenticatedUser(session);
+        showToast('Acceso revocado. El historial se conservó intacto.');
+      } catch (err) {
+        showToast(err.message, { variant: 'error' });
+      }
+    });
+  });
+
+  document.getElementById('btn-switch-individual')?.addEventListener('click', async () => {
+    const { session } = getState();
+    const householdId = getCurrentHouseholdId();
+    if (!session || !householdId) return;
+
+    if (
+      typeof window !== 'undefined' &&
+      typeof window.confirm === 'function' &&
+      !window.confirm(
+        '¿Volver al modo individual? Se revocará el acceso compartido de la otra persona, pero conservarás todas tus visitas, turnos, actividades e historial.'
+      )
+    ) {
+      return;
+    }
+
+    try {
+      await switchToIndividualMode(session, householdId);
+      settingsUiState = { ...settingsUiState, selectedMode: 'individual', lastCreatedInvite: null };
+      await hydrateAuthenticatedUser(session);
+      showToast('SamiTime volvió al modo individual conservando todos tus datos.');
+    } catch (err) {
+      showToast(err.message, { variant: 'error' });
+    }
+  });
+
+  document.getElementById('form-shift-privacy')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const { session, shifts } = getState();
+    if (!session || !shifts?.cycle?.id) return;
+    const mode = document.getElementById('select-shift-sharing')?.value || 'none';
+    try {
+      const updated = await updateShiftSharingMode(session, {
+        cycleId: shifts.cycle.id,
+        shiftSharingMode: mode,
+      });
+      setState({ shifts: { ...shifts, cycle: updated || { ...shifts.cycle, shift_sharing_mode: mode } } });
+      showToast('Privacidad de tus turnos laborales actualizada.');
+    } catch (err) {
+      showToast(err.message, { variant: 'error' });
+    }
+  });
+
+  // Modal de respuesta a invitación
+  const dismissInvite = () => {
+    clearPendingInviteToken();
+    setState({ pendingInvite: null });
+  };
+  document.getElementById('btn-close-invite-modal')?.addEventListener('click', dismissInvite);
+  document.getElementById('btn-dismiss-invite')?.addEventListener('click', dismissInvite);
+
+  document.getElementById('btn-accept-invite')?.addEventListener('click', async () => {
+    const { session, pendingInvite } = getState();
+    if (!session || !pendingInvite?.raw_token) return;
+    settingsUiState = { ...settingsUiState, busy: true };
+    render(getState());
+
+    try {
+      await respondHouseholdInvitation(session, {
+        rawToken: pendingInvite.raw_token,
+        decision: 'accept',
+      });
+      clearPendingInviteToken();
+      settingsUiState = { ...settingsUiState, busy: false };
+      setState({ pendingInvite: null });
+      await hydrateAuthenticatedUser(session);
+      navigateTo('inicio');
+      showToast('¡Invitación aceptada! Modo compartido activo.');
+    } catch (err) {
+      settingsUiState = { ...settingsUiState, busy: false };
+      render(getState());
+      showToast(err.message, { variant: 'error' });
+    }
+  });
+
+  document.getElementById('btn-reject-invite')?.addEventListener('click', async () => {
+    const { session, pendingInvite } = getState();
+    if (!session || !pendingInvite?.raw_token) return;
+    settingsUiState = { ...settingsUiState, busy: true };
+    render(getState());
+
+    try {
+      await respondHouseholdInvitation(session, {
+        rawToken: pendingInvite.raw_token,
+        decision: 'reject',
+      });
+      clearPendingInviteToken();
+      settingsUiState = { ...settingsUiState, busy: false };
+      setState({ pendingInvite: null });
+      showToast('Invitación rechazada.');
+    } catch (err) {
+      settingsUiState = { ...settingsUiState, busy: false };
+      render(getState());
+      showToast(err.message, { variant: 'error' });
+    }
+  });
+}
+
 async function bootstrap() {
   const initialTheme = applyTheme(getStoredTheme());
+  const pendingToken = capturePendingInviteFromUrl();
+  if (pendingToken) {
+    authUiState = { ...authUiState, hasPendingInvite: true };
+  }
   setState({ theme: initialTheme, route: getRouteFromHash() });
 
   subscribe((nextState) => render(nextState));

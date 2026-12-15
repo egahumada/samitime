@@ -28,13 +28,15 @@ export function renderSidebar(state) {
     `
   ).join('');
 
+  const modeLabel = state.isSharedActive ? 'Modo compartido' : 'Modo individual';
+
   return `
     <aside class="sidebar-rail" aria-label="Menú principal">
       <div class="brand-mark">
         <div class="brand-emblem">${iconSvg('clock', 20)}</div>
         <div class="brand-title-wrap">
           <span class="brand-name">SamiTime</span>
-          <span class="brand-subtitle">Modo individual</span>
+          <span class="brand-subtitle">${modeLabel}</span>
         </div>
       </div>
 
@@ -65,13 +67,15 @@ export function renderTopBar(state) {
     state.session?.user?.email?.split('@')[0] ||
     'Perfil';
 
+  const modeLabel = state.isSharedActive ? 'Modo compartido' : 'Modo individual';
+
   return `
     <header class="topbar">
       <div class="brand-mark">
         <div class="brand-emblem">${iconSvg('clock', 20)}</div>
         <div class="brand-title-wrap">
           <span class="brand-name">SamiTime</span>
-          <span class="brand-subtitle">Modo individual</span>
+          <span class="brand-subtitle">${modeLabel}</span>
         </div>
       </div>
 

@@ -7,7 +7,17 @@ const initialState = {
   session: null,
   profile: null,
   households: [],
+  activeHousehold: null,
+  householdRole: 'owner',
+  isHouseholdOwner: true,
+  isSharedActive: false,
   activeMode: 'individual',
+  householdAccess: {
+    loaded: false,
+    members: [],
+    invitations: [],
+  },
+  pendingInvite: null,
   recoveryMode: false,
   supabaseStatus: {
     checked: false,
@@ -37,6 +47,7 @@ const initialState = {
     loaded: false,
     visits: [],
     activities: [],
+    availability: [],
   },
   pwa: {
     canInstall: false,

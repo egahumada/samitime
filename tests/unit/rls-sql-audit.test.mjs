@@ -114,3 +114,23 @@ test('Etapa 5 SQL defines schools, school_pickups, sports_activities, activity_e
   assert.match(rlsTest5, /public\.sports_activities/);
   assert.match(rlsTest5, /rollback;/i);
 });
+
+test('Etapa 6 SQL defines hashed invitations, member revocation, mode switching, and shift privacy RPCs', () => {
+  const sql6 = fs.readFileSync(path.join(ROOT, 'supabase/009_etapa6_shared_mode.sql'), 'utf8');
+  const lower6 = sql6.toLowerCase();
+
+  assert.match(lower6, /create_household_invitation/);
+  assert.match(lower6, /lookup_household_invitation/);
+  assert.match(lower6, /respond_household_invitation/);
+  assert.match(lower6, /revoke_household_member/);
+  assert.match(lower6, /switch_to_individual_mode/);
+  assert.match(lower6, /get_household_availability_summary/);
+  assert.match(lower6, /digest\(.*'sha256'\)/);
+  assert.match(lower6, /shift_sharing_mode/);
+  assert.match(lower6, /'rejected'/);
+
+  const rlsTest6 = fs.readFileSync(path.join(ROOT, 'supabase/010_etapa6_rls_test.sql'), 'utf8');
+  assert.match(rlsTest6, /respond_household_invitation/);
+  assert.match(rlsTest6, /switch_to_individual_mode/);
+  assert.match(rlsTest6, /rollback;/i);
+});

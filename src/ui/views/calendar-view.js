@@ -448,6 +448,7 @@ export function renderCalendarView(state, calendarUi = {}, exceptionUi = {}) {
   const activityExceptions = state.activities?.activityExceptions?.length
     ? state.activities.activityExceptions
     : state.calendarSources?.activityExceptions || [];
+  const availability = state.calendarSources?.availability || [];
 
   const sources = {
     cycle,
@@ -458,6 +459,7 @@ export function renderCalendarView(state, calendarUi = {}, exceptionUi = {}) {
     pickups,
     sportsActivities,
     activityExceptions,
+    availability,
     filters,
   };
 

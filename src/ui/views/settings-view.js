@@ -1,26 +1,274 @@
 import { getSupabaseConfig } from '../../config.js';
+import {
+  INVITATION_STATUS_META,
+  SHIFT_SHARING_OPTIONS,
+  buildInvitationLink,
+  buildInvitationShareText,
+} from '../../domain/household.js';
+import { formatDateShort } from '../../domain/shifts.js';
 import { escapeHtml, iconSvg } from '../icons.js';
 
-export function renderSettingsView(state) {
+export function renderSettingsView(state, settingsUi = {}) {
   const cfg = getSupabaseConfig();
   const profile = state.profile || {};
   const userEmail = state.session?.user?.email || profile.email || '—';
-  const household = state.households?.[0] || null;
+  const household = state.activeHousehold || state.households?.[0] || null;
   const isLight = state.theme !== 'dark';
+  const isOwner = state.isHouseholdOwner !== false;
+  const isSharedActive = Boolean(state.isSharedActive);
+
+  const members = state.householdAccess?.members || [];
+  const invitations = state.householdAccess?.invitations || [];
+  const activeMembers = members.filter((m) => m.status === 'active');
+  const pendingInvitations = invitations.filter((i) => i.status === 'pending');
+
+  const activeCycle = state.shifts?.cycle || null;
+  const currentSharingMode = activeCycle?.shift_sharing_mode || 'none';
+  const wantsSharedFlow = isSharedActive || settingsUi.selectedMode === 'family' || pendingInvitations.length > 0;
+
+  const lastInvite = settingsUi.lastCreatedInvite || null;
+  const lastInviteLink = lastInvite?.raw_token ? buildInvitationLink(lastInvite.raw_token) : '';
+  const lastInviteWa = lastInviteLink
+    ? `https://wa.me/?text=${encodeURIComponent(
+        buildInvitationShareText({
+          inviterName: profile.display_name || profile.full_name || 'Papá',
+          householdName: household?.name || 'SamiTime',
+          inviteLink: lastInviteLink,
+          expiresAt: lastInvite.expires_at,
+        })
+      )}`
+    : '';
 
   return `
     <section class="content-area" data-view="configuracion">
       <div class="page-header">
-        <span class="page-eyebrow">Perfil y ajustes</span>
+        <span class="page-eyebrow">Perfil, modalidad y ajustes</span>
         <h1 class="page-title">Configuración</h1>
         <p class="page-lead">
-          Administra tu perfil individual, apariencia visual, instalación PWA y seguridad de acceso.
+          Administra tu perfil, modalidad individual o compartida, privacidad de turnos, tema e instalación PWA.
         </p>
       </div>
 
+      <!-- MODALIDAD DE SAMITIME (ETAPA 6) -->
+      <article class="card" id="card-samitime-mode">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Modalidad de SamiTime</h2>
+            <p class="card-muted">
+              La modalidad individual es predeterminada. El modo compartido se activa únicamente cuando la otra persona acepta tu invitación.
+            </p>
+          </div>
+          <span class="ev-pill ${isSharedActive ? 'event-visit-confirmed' : 'event-free'}">
+            ${isSharedActive ? 'Compartida activa' : 'Individual activa'}
+          </span>
+        </div>
+
+        <div class="theme-switch-group" role="group" aria-label="Modalidad de SamiTime">
+          <button
+            type="button"
+            class="theme-choice ${!wantsSharedFlow ? 'active' : ''}"
+            id="btn-mode-individual"
+          >
+            ${iconSvg('user', 20)}
+            <span>A. Individual</span>
+          </button>
+          <button
+            type="button"
+            class="theme-choice ${wantsSharedFlow ? 'active' : ''}"
+            id="btn-mode-shared"
+          >
+            ${iconSvg('visits', 20)}
+            <span>B. Compartida</span>
+          </button>
+        </div>
+
+        <div class="info-list">
+          <div class="info-row">
+            <span class="info-key">Estado actual</span>
+            <span class="info-val">
+              ${
+                isSharedActive
+                  ? `Modo compartido activo (${activeMembers.length} miembros autorizados)`
+                  : pendingInvitations.length > 0
+                  ? 'Modo individual (esperando aceptación de invitación)'
+                  : 'Modo individual (sin segunda cuenta requerida)'
+              }
+            </span>
+          </div>
+          <div class="info-row">
+            <span class="info-key">Tu rol en ${escapeHtml(household?.name || 'este hogar')}</span>
+            <span class="info-val">${isOwner ? 'Propietario / Administrador' : 'Miembro autorizado (Madre)'}</span>
+          </div>
+        </div>
+
+        ${
+          isOwner && isSharedActive
+            ? `
+              <button type="button" id="btn-switch-individual" class="btn btn-danger btn-block">
+                Volver a modo individual
+              </button>
+              <span class="field-hint">
+                Revoca el acceso compartido conservando intactas todas tus visitas, actividades escolares, partidos e historial.
+              </span>
+            `
+            : ''
+        }
+      </article>
+
+      <!-- INVITAR Y GESTIONAR MIEMBROS -->
+      ${
+        wantsSharedFlow || isSharedActive || members.length > 1 || invitations.length > 0
+          ? `
+            <article class="card" id="card-members-management">
+              <h2 class="card-title">Gestión de miembros e invitaciones</h2>
+
+              ${
+                isOwner
+                  ? `
+                    <form id="form-create-invitation" class="form-stack">
+                      <div class="field">
+                        <label class="field-label" for="invite-email">Invitar por correo electrónico</label>
+                        <input
+                          class="field-input"
+                          id="invite-email"
+                          name="invitedEmail"
+                          type="email"
+                          placeholder="correo.mama@ejemplo.com"
+                          required
+                        />
+                        <span class="field-hint">
+                          Se genera un token seguro de un solo uso vinculado exclusivamente a ese correo (vigencia 7 días). No hay envío automático de correo; podrás copiar o compartir el enlace por WhatsApp.
+                        </span>
+                      </div>
+                      <button type="submit" class="btn btn-primary btn-block" ${settingsUi.busy ? 'disabled' : ''}>
+                        ${settingsUi.busy ? 'Generando enlace…' : 'Generar enlace de invitación'}
+                      </button>
+                    </form>
+                  `
+                  : ''
+              }
+
+              ${
+                lastInviteLink
+                  ? `
+                    <div class="alert-box status-success" id="invite-link-box" style="display:flex;flex-direction:column;gap:8px;">
+                      <strong>Enlace seguro generado para ${escapeHtml(lastInvite.invited_email)}:</strong>
+                      <input class="field-input" id="generated-invite-link" type="text" readonly value="${escapeHtml(lastInviteLink)}" />
+                      <div class="grid-2">
+                        <button type="button" id="btn-copy-invite-link" class="btn btn-primary btn-sm">Copiar enlace</button>
+                        <a href="${lastInviteWa}" target="_blank" rel="noopener noreferrer" class="btn btn-soft btn-sm">Compartir por WhatsApp</a>
+                      </div>
+                    </div>
+                  `
+                  : ''
+              }
+
+              <h3 class="card-title" style="font-size:0.98rem;">Miembros del hogar (${activeMembers.length} activos)</h3>
+              <div class="shift-list">
+                ${
+                  members.length === 0
+                    ? `<p class="field-hint">Solo tú perteneces a este espacio por ahora.</p>`
+                    : members
+                        .map((m) => {
+                          const isMe = m.user_id === state.session?.user?.id;
+                          const isActive = m.status === 'active';
+                          return `
+                            <div class="shift-row" data-member-row="${escapeHtml(m.user_id)}">
+                              <div class="shift-row-main">
+                                <span class="shift-row-date">
+                                  ${escapeHtml(m.displayName)}${isMe ? ' (Tú)' : ''} · ${escapeHtml(m.role === 'owner' ? 'Propietario' : 'Miembro')}
+                                </span>
+                                <span class="shift-row-time">
+                                  ${escapeHtml(m.email || '—')} · ${isActive ? `Desde ${escapeHtml(formatDateShort(String(m.joined_at || '').slice(0, 10)))}` : 'Acceso revocado'}
+                                </span>
+                              </div>
+                              <div class="shift-row-actions">
+                                <span class="ev-pill ${isActive ? 'event-visit-confirmed' : 'event-visit-muted'}">
+                                  ${isActive ? 'Activo' : 'Revocado'}
+                                </span>
+                                ${
+                                  isOwner && isActive && !isMe && m.role !== 'owner'
+                                    ? `<button type="button" class="btn btn-danger btn-sm" data-revoke-member="${escapeHtml(m.user_id)}" data-revoke-name="${escapeHtml(m.displayName)}">Revocar acceso</button>`
+                                    : ''
+                                }
+                              </div>
+                            </div>
+                          `;
+                        })
+                        .join('')
+                }
+              </div>
+
+              ${
+                invitations.length > 0
+                  ? `
+                    <h3 class="card-title" style="font-size:0.98rem;">Invitaciones (${invitations.length})</h3>
+                    <div class="shift-list">
+                      ${invitations
+                        .map((inv) => {
+                          const st = INVITATION_STATUS_META[inv.status] || INVITATION_STATUS_META.pending;
+                          return `
+                            <div class="shift-row" data-invitation-row="${escapeHtml(inv.id)}">
+                              <div class="shift-row-main">
+                                <span class="shift-row-date">${escapeHtml(inv.invited_email)}</span>
+                                <span class="shift-row-time">
+                                  Expira: ${escapeHtml(formatDateShort(String(inv.expires_at || '').slice(0, 10)))}
+                                </span>
+                              </div>
+                              <div class="shift-row-actions">
+                                <span class="ev-pill ${st.pillClass}">${escapeHtml(st.label)}</span>
+                                ${
+                                  isOwner && inv.status === 'pending'
+                                    ? `<button type="button" class="btn btn-outline btn-sm" data-cancel-invitation="${escapeHtml(inv.id)}">Cancelar</button>`
+                                    : isOwner && inv.status !== 'accepted'
+                                    ? `<button type="button" class="btn btn-soft btn-sm" data-reinvite-email="${escapeHtml(inv.invited_email)}">Volver a invitar</button>`
+                                    : ''
+                                }
+                              </div>
+                            </div>
+                          `;
+                        })
+                        .join('')}
+                    </div>
+                  `
+                  : ''
+              }
+            </article>
+          `
+          : ''
+      }
+
+      <!-- PRIVACIDAD DE TURNOS LABORALES -->
+      <article class="card" id="card-shift-privacy">
+        <div class="card-header">
+          <h2 class="card-title">Privacidad de tus turnos laborales</h2>
+          <span class="ev-pill event-shift-morning">${iconSvg('shield', 14)} Privado</span>
+        </div>
+        <p class="card-muted">
+          Tus horarios laborales detallados (horas, turnos de noche y notas personales) nunca se comparten con otros miembros del hogar.
+        </p>
+        ${
+          activeCycle
+            ? `
+              <form id="form-shift-privacy" class="form-stack">
+                <div class="field">
+                  <label class="field-label" for="select-shift-sharing">Qué puede ver la otra persona en su calendario</label>
+                  <select class="field-input" id="select-shift-sharing" name="shiftSharingMode">
+                    ${SHIFT_SHARING_OPTIONS.map(
+                      (opt) => `<option value="${opt.id}" ${currentSharingMode === opt.id ? 'selected' : ''}>${escapeHtml(opt.label)}</option>`
+                    ).join('')}
+                  </select>
+                </div>
+                <button type="submit" class="btn btn-soft btn-block">Guardar privacidad de turnos</button>
+              </form>
+            `
+            : `<p class="field-hint">Configura primero tu ciclo 6×2 en Mis turnos para ajustar esta preferencia.</p>`
+        }
+      </article>
+
       <div class="grid-2">
         <article class="card">
-          <h2 class="card-title">Tu perfil (Modo individual)</h2>
+          <h2 class="card-title">Tu perfil</h2>
           <form id="form-profile" class="form-stack">
             <div class="field">
               <label class="field-label" for="profile-full-name">Nombre completo</label>
