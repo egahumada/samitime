@@ -8,6 +8,7 @@ import {
   parseDateParts,
   toLocalDateString,
 } from './shifts.js';
+import { expandActivitiesForDates } from './activities.js';
 
 export const CALENDAR_FILTER_KEYS = ['shifts', 'free', 'visits', 'school', 'soccer', 'other'];
 
@@ -229,13 +230,15 @@ export function normalizeActivityToCalendarEvent(activity) {
     crossesMidnight: false,
     colorClass: meta.colorClass,
     icon: meta.icon,
-    hasException: false,
+    hasException: Boolean(activity.hasException),
     meta: {
       activityType: activity.activity_type || 'special',
       activityTypeLabel: meta.label,
       location: activity.location || '',
       pickupInfo: activity.pickup_info || '',
+      teamCategory: activity.team_category || '',
       notes: activity.notes || '',
+      conflictWarning: activity.conflictWarning || '',
     },
   };
 }
@@ -268,7 +271,17 @@ export function sortEventsChronologically(events = []) {
 
 export function getCalendarEventsForDates(
   dates,
-  { cycle = null, exceptions = [], visits = [], activities = [], filters = DEFAULT_CALENDAR_FILTERS } = {}
+  {
+    cycle = null,
+    exceptions = [],
+    visits = [],
+    activities = [],
+    school = null,
+    pickups = [],
+    sportsActivities = [],
+    activityExceptions = [],
+    filters = DEFAULT_CALENDAR_FILTERS,
+  } = {}
 ) {
   const exMap = exceptions instanceof Map ? exceptions : buildExceptionsMap(exceptions);
   const dateSet = new Set(dates);
@@ -287,7 +300,16 @@ export function getCalendarEventsForDates(
     if (ev && dateSet.has(ev.date)) all.push(ev);
   }
 
-  for (const act of activities || []) {
+  const expandedActivities = expandActivitiesForDates({
+    dates: [...dateSet],
+    school,
+    pickups,
+    sportsActivities,
+    activityExceptions,
+    visits,
+  });
+
+  for (const act of [...(activities || []), ...expandedActivities]) {
     const ev = normalizeActivityToCalendarEvent(act);
     if (ev && dateSet.has(ev.date)) all.push(ev);
   }

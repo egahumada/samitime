@@ -1,4 +1,4 @@
-const CACHE_NAME = 'samitime-shell-v5-stage4';
+const CACHE_NAME = 'samitime-shell-v6-stage5';
 
 const APP_SHELL_ASSETS = [
   '/',
@@ -11,6 +11,7 @@ const APP_SHELL_ASSETS = [
   '/src/domain/shifts.js',
   '/src/domain/calendar.js',
   '/src/domain/visits.js',
+  '/src/domain/activities.js',
   '/src/state/store.js',
   '/src/services/theme.js',
   '/src/services/pwa.js',
@@ -19,6 +20,7 @@ const APP_SHELL_ASSETS = [
   '/src/services/shifts-db.js',
   '/src/services/calendar-sources.js',
   '/src/services/visits-db.js',
+  '/src/services/activities-db.js',
   '/src/ui/icons.js',
   '/src/ui/components/navigation.js',
   '/src/ui/components/toast.js',
@@ -27,6 +29,7 @@ const APP_SHELL_ASSETS = [
   '/src/ui/views/shifts-view.js',
   '/src/ui/views/calendar-view.js',
   '/src/ui/views/visits-view.js',
+  '/src/ui/views/activities-view.js',
   '/src/ui/views/settings-view.js',
   '/assets/character/pose-ready.png',
   '/assets/character/pose-celebrating.png',

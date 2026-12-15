@@ -26,6 +26,13 @@ const initialState = {
     eventsByVisit: {},
     actorNames: {},
   },
+  activities: {
+    loaded: false,
+    school: null,
+    pickups: [],
+    sportsActivities: [],
+    activityExceptions: [],
+  },
   calendarSources: {
     loaded: false,
     visits: [],

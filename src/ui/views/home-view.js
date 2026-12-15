@@ -69,6 +69,12 @@ export function renderHomeView(state) {
     ? `${pendingVisits.length} propuesta${pendingVisits.length === 1 ? '' : 's'} pendiente${pendingVisits.length === 1 ? '' : 's'}`
     : 'Propuestas y acuerdos';
 
+  const school = state.activities?.school || null;
+  const sportsCount = (state.activities?.sportsActivities || []).filter((a) => a.recurrence_status === 'active').length;
+  const activitiesSubText = school
+    ? `${school.name}${sportsCount ? ` · ${sportsCount} activ.` : ''}`
+    : 'Configurar horarios y fútbol';
+
   const sami = getSamiPoseAndMessage(summary);
 
   return `
@@ -151,6 +157,14 @@ export function renderHomeView(state) {
             <span>
               <span class="action-tile-title">Visitas</span>
               <span class="action-tile-sub">${escapeHtml(visitsSubText)}</span>
+            </span>
+          </button>
+
+          <button type="button" class="action-tile" data-nav="actividades">
+            <span class="action-tile-icon">${iconSvg('school', 24)}</span>
+            <span>
+              <span class="action-tile-title">Colegio y Fútbol</span>
+              <span class="action-tile-sub">${escapeHtml(activitiesSubText)}</span>
             </span>
           </button>
         </div>

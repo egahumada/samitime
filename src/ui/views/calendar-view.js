@@ -70,6 +70,7 @@ function renderEventCardButton(ev) {
         </span>
       </span>
       <span style="display:flex;align-items:center;gap:6px;">
+        ${ev.meta?.conflictWarning ? `<span class="exception-tag">Conflicto</span>` : ''}
         ${ev.hasException ? `<span class="exception-tag">Excepción</span>` : ''}
         <span aria-hidden="true">›</span>
       </span>
@@ -204,6 +205,11 @@ function renderEventDetailModal(event, selectedDate) {
           : ''
       }
       ${
+        m.teamCategory
+          ? `<div class="info-row"><span class="info-key">Equipo / categoría</span><span class="info-val">${escapeHtml(m.teamCategory)}</span></div>`
+          : ''
+      }
+      ${
         m.notes
           ? `<div class="info-row"><span class="info-key">Observaciones</span><span class="info-val">${escapeHtml(m.notes)}</span></div>`
           : ''
@@ -265,6 +271,11 @@ function renderEventDetailModal(event, selectedDate) {
         </div>
         <h2 id="event-detail-title" class="card-title">${escapeHtml(event.title)}</h2>
         <p class="card-muted">${escapeHtml(formatDateLong(event.date))}</p>
+        ${
+          m.conflictWarning
+            ? `<div class="alert-box status-warning">${escapeHtml(m.conflictWarning)}</div>`
+            : ''
+        }
         <div class="info-list">${rowsHtml}</div>
         ${actionHtml}
       </div>
@@ -427,8 +438,28 @@ export function renderCalendarView(state, calendarUi = {}, exceptionUi = {}) {
   const exceptions = state.shifts?.exceptions || [];
   const visits = state.visits?.items?.length ? state.visits.items : state.calendarSources?.visits || [];
   const activities = state.calendarSources?.activities || [];
+  const school = state.activities?.school || state.calendarSources?.school || null;
+  const pickups = state.activities?.pickups?.length
+    ? state.activities.pickups
+    : state.calendarSources?.pickups || [];
+  const sportsActivities = state.activities?.sportsActivities?.length
+    ? state.activities.sportsActivities
+    : state.calendarSources?.sportsActivities || [];
+  const activityExceptions = state.activities?.activityExceptions?.length
+    ? state.activities.activityExceptions
+    : state.calendarSources?.activityExceptions || [];
 
-  const sources = { cycle, exceptions, visits, activities, filters };
+  const sources = {
+    cycle,
+    exceptions,
+    visits,
+    activities,
+    school,
+    pickups,
+    sportsActivities,
+    activityExceptions,
+    filters,
+  };
 
   const toolbarTitle =
     viewMode === 'month'
@@ -452,10 +483,17 @@ export function renderCalendarView(state, calendarUi = {}, exceptionUi = {}) {
   return `
     <section class="content-area" data-view="calendario">
       <div class="page-header">
-        <span class="page-eyebrow">Calendario general</span>
-        <h1 class="page-title">Calendario</h1>
+        <div class="card-header">
+          <div>
+            <span class="page-eyebrow">Calendario general</span>
+            <h1 class="page-title" style="margin-top:6px;">Calendario</h1>
+          </div>
+          <button type="button" class="btn btn-soft btn-sm" data-nav="actividades">
+            Colegio y Fútbol
+          </button>
+        </div>
         <p class="page-lead">
-          Visualiza tus turnos 6×2, días libres, visitas y actividades en un solo lugar.
+          Visualiza tus turnos 6×2, días libres, visitas, colegio y fútbol en un solo lugar.
         </p>
       </div>
 

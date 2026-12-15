@@ -25,6 +25,10 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
     visits: [],
     visit_versions: [],
     visit_events: [],
+    schools: [],
+    school_pickups: [],
+    sports_activities: [],
+    activity_exceptions: [],
   };
 
   function addHouseholdMember(householdId, userId, role = 'member') {
@@ -545,6 +549,163 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
           const row = { id: crypto.randomUUID(), created_at: new Date().toISOString(), ...body };
           db.visit_events.push(row);
           sendJson(res, 201, [row]);
+          return;
+        }
+      }
+
+      if (table === 'schools') {
+        if (req.method === 'GET') {
+          const eqHh = url.searchParams.get('household_id')?.replace(/^eq\./, '');
+          const rows = db.schools.filter(
+            (s) => isHouseholdMember(s.household_id, uid) && (!eqHh || s.household_id === eqHh)
+          );
+          sendJson(res, 200, rows);
+          return;
+        }
+        if (req.method === 'POST') {
+          const body = await readBody(req);
+          if (!isHouseholdMember(body.household_id, uid) || body.created_by !== uid) {
+            sendJson(res, 403, { message: 'new row violates row-level security policy for table "schools"' });
+            return;
+          }
+          const idx = db.schools.findIndex((s) => s.household_id === body.household_id);
+          const row = {
+            id: idx >= 0 ? db.schools[idx].id : crypto.randomUUID(),
+            created_at: idx >= 0 ? db.schools[idx].created_at : new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+            ...body,
+          };
+          if (idx >= 0) db.schools[idx] = row;
+          else db.schools.push(row);
+          sendJson(res, 200, [row]);
+          return;
+        }
+      }
+
+      if (table === 'school_pickups') {
+        if (req.method === 'GET') {
+          const eqHh = url.searchParams.get('household_id')?.replace(/^eq\./, '');
+          const rows = db.school_pickups.filter(
+            (p) => isHouseholdMember(p.household_id, uid) && (!eqHh || p.household_id === eqHh)
+          );
+          sendJson(res, 200, rows);
+          return;
+        }
+        if (req.method === 'POST') {
+          const body = await readBody(req);
+          if (!isHouseholdMember(body.household_id, uid) || body.created_by !== uid) {
+            sendJson(res, 403, { message: 'new row violates row-level security policy for table "school_pickups"' });
+            return;
+          }
+          const row = {
+            id: crypto.randomUUID(),
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+            ...body,
+          };
+          db.school_pickups.push(row);
+          sendJson(res, 201, [row]);
+          return;
+        }
+        if (req.method === 'PATCH') {
+          const eqId = url.searchParams.get('id')?.replace(/^eq\./, '');
+          const body = await readBody(req);
+          const target = db.school_pickups.find((p) => p.id === eqId && isHouseholdMember(p.household_id, uid));
+          if (!target) {
+            sendJson(res, 200, []);
+            return;
+          }
+          Object.assign(target, body, { updated_at: new Date().toISOString() });
+          sendJson(res, 200, [target]);
+          return;
+        }
+      }
+
+      if (table === 'sports_activities') {
+        if (req.method === 'GET') {
+          const eqHh = url.searchParams.get('household_id')?.replace(/^eq\./, '');
+          const rows = db.sports_activities.filter(
+            (a) => isHouseholdMember(a.household_id, uid) && (!eqHh || a.household_id === eqHh)
+          );
+          sendJson(res, 200, rows);
+          return;
+        }
+        if (req.method === 'POST') {
+          const body = await readBody(req);
+          if (!isHouseholdMember(body.household_id, uid) || body.created_by !== uid) {
+            sendJson(res, 403, { message: 'new row violates row-level security policy for table "sports_activities"' });
+            return;
+          }
+          const row = {
+            id: crypto.randomUUID(),
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+            ...body,
+          };
+          db.sports_activities.push(row);
+          sendJson(res, 201, [row]);
+          return;
+        }
+        if (req.method === 'PATCH') {
+          const eqId = url.searchParams.get('id')?.replace(/^eq\./, '');
+          const body = await readBody(req);
+          const target = db.sports_activities.find((a) => a.id === eqId && isHouseholdMember(a.household_id, uid));
+          if (!target) {
+            sendJson(res, 200, []);
+            return;
+          }
+          Object.assign(target, body, { updated_at: new Date().toISOString() });
+          sendJson(res, 200, [target]);
+          return;
+        }
+      }
+
+      if (table === 'activity_exceptions') {
+        if (req.method === 'GET') {
+          const eqHh = url.searchParams.get('household_id')?.replace(/^eq\./, '');
+          const rows = db.activity_exceptions.filter(
+            (ex) => isHouseholdMember(ex.household_id, uid) && (!eqHh || ex.household_id === eqHh)
+          );
+          sendJson(res, 200, rows);
+          return;
+        }
+        if (req.method === 'POST') {
+          const body = await readBody(req);
+          if (!isHouseholdMember(body.household_id, uid) || body.created_by !== uid) {
+            sendJson(res, 403, { message: 'new row violates row-level security policy for table "activity_exceptions"' });
+            return;
+          }
+          const idx = db.activity_exceptions.findIndex(
+            (ex) =>
+              ex.target_kind === body.target_kind &&
+              ex.target_id === body.target_id &&
+              ex.exception_date === body.exception_date
+          );
+          const row = {
+            id: idx >= 0 ? db.activity_exceptions[idx].id : crypto.randomUUID(),
+            created_at: idx >= 0 ? db.activity_exceptions[idx].created_at : new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+            ...body,
+          };
+          if (idx >= 0) db.activity_exceptions[idx] = row;
+          else db.activity_exceptions.push(row);
+          sendJson(res, 200, [row]);
+          return;
+        }
+        if (req.method === 'DELETE') {
+          const eqKind = url.searchParams.get('target_kind')?.replace(/^eq\./, '');
+          const eqTarget = url.searchParams.get('target_id')?.replace(/^eq\./, '');
+          const eqDate = url.searchParams.get('exception_date')?.replace(/^eq\./, '');
+          db.activity_exceptions = db.activity_exceptions.filter(
+            (ex) =>
+              !(
+                isHouseholdMember(ex.household_id, uid) &&
+                (!eqKind || ex.target_kind === eqKind) &&
+                (!eqTarget || ex.target_id === eqTarget) &&
+                (!eqDate || ex.exception_date === eqDate)
+              )
+          );
+          sendJson(res, 204, {});
           return;
         }
       }

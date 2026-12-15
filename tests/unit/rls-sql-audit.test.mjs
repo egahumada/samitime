@@ -91,3 +91,26 @@ test('Etapa 4 SQL defines visits, visit_versions, visit_events with immutability
   assert.match(rlsTest4, /public\.visits/);
   assert.match(rlsTest4, /rollback;/i);
 });
+
+test('Etapa 5 SQL defines schools, school_pickups, sports_activities, activity_exceptions with RLS', () => {
+  const sql5 = fs.readFileSync(path.join(ROOT, 'supabase/007_etapa5_school_sports.sql'), 'utf8');
+  const lower5 = sql5.toLowerCase();
+
+  for (const tbl of [
+    'public.schools',
+    'public.school_pickups',
+    'public.sports_activities',
+    'public.activity_exceptions',
+  ]) {
+    assert.ok(lower5.includes(`create table if not exists ${tbl}`), `Missing table ${tbl}`);
+    assert.ok(lower5.includes(`alter table ${tbl} enable row level security`), `RLS not enabled on ${tbl}`);
+  }
+  assert.match(lower5, /revoke all on public\.schools, public\.school_pickups, public\.sports_activities, public\.activity_exceptions from anon/);
+  assert.match(lower5, /enforce_activity_household_integrity/);
+  assert.match(lower5, /is_household_member/);
+
+  const rlsTest5 = fs.readFileSync(path.join(ROOT, 'supabase/008_etapa5_rls_test.sql'), 'utf8');
+  assert.match(rlsTest5, /public\.schools/);
+  assert.match(rlsTest5, /public\.sports_activities/);
+  assert.match(rlsTest5, /rollback;/i);
+});

@@ -56,6 +56,16 @@ import {
   resolvePlaceValue,
   resolveTransferPerson,
 } from './domain/visits.js';
+import {
+  getActivitiesWorkspaceData,
+  saveSchoolConfig,
+  saveSchoolPickup,
+  saveSportsActivity,
+  suspendSchoolPickup,
+  suspendSportsActivity,
+  upsertActivityException,
+} from './services/activities-db.js';
+import { WEEKDAYS, resolvePickupBy } from './domain/activities.js';
 import { renderBottomNav, renderSidebar, renderTopBar } from './ui/components/navigation.js';
 import { showToast } from './ui/components/toast.js';
 import { renderAuthView } from './ui/views/auth-view.js';
@@ -63,9 +73,10 @@ import { renderHomeView } from './ui/views/home-view.js';
 import { renderShiftsView } from './ui/views/shifts-view.js';
 import { renderCalendarView } from './ui/views/calendar-view.js';
 import { renderVisitsView } from './ui/views/visits-view.js';
+import { renderActivitiesView } from './ui/views/activities-view.js';
 import { renderSettingsView } from './ui/views/settings-view.js';
 
-const VALID_ROUTES = new Set(['inicio', 'calendario', 'visitas', 'turnos', 'configuracion']);
+const VALID_ROUTES = new Set(['inicio', 'calendario', 'visitas', 'turnos', 'actividades', 'configuracion']);
 
 let authUiState = {
   mode: 'login',
@@ -118,6 +129,16 @@ let visitsUiState = {
   historyFilter: 'all',
 };
 
+let activitiesUiState = {
+  busy: false,
+  schoolModalOpen: false,
+  pickupModalOpen: false,
+  pickupDraft: null,
+  sportModalOpen: false,
+  sportDraft: null,
+  exceptionContext: null,
+};
+
 function getRouteFromHash() {
   const raw = (window.location.hash || '').replace(/^#\/?/, '').trim();
   return VALID_ROUTES.has(raw) ? raw : 'inicio';
@@ -133,7 +154,7 @@ function navigateTo(route) {
 
 async function loadUserShifts(session, householdId = null) {
   try {
-    const [cycle, exceptions, visitsData] = await Promise.all([
+    const [cycle, exceptions, visitsData, activitiesData] = await Promise.all([
       getActiveShiftCycle(session),
       getShiftExceptions(session),
       getVisitsWorkspaceData(session, { householdId }).catch(() => ({
@@ -142,11 +163,13 @@ async function loadUserShifts(session, householdId = null) {
         eventsByVisit: {},
         actorNames: {},
       })),
+      getActivitiesWorkspaceData(session, { householdId }).catch(() => ({
+        school: null,
+        pickups: [],
+        sportsActivities: [],
+        activityExceptions: [],
+      })),
     ]);
-    const extSources = await fetchExternalCalendarSources(session, { householdId }).catch(() => ({
-      visits: [],
-      activities: [],
-    }));
     setState({
       shifts: {
         loaded: true,
@@ -160,10 +183,21 @@ async function loadUserShifts(session, householdId = null) {
         eventsByVisit: visitsData.eventsByVisit || {},
         actorNames: visitsData.actorNames || {},
       },
+      activities: {
+        loaded: true,
+        school: activitiesData.school || null,
+        pickups: activitiesData.pickups || [],
+        sportsActivities: activitiesData.sportsActivities || [],
+        activityExceptions: activitiesData.activityExceptions || [],
+      },
       calendarSources: {
         loaded: true,
-        visits: visitsData.visits || extSources.visits || [],
-        activities: extSources.activities || [],
+        visits: visitsData.visits || [],
+        activities: [],
+        school: activitiesData.school || null,
+        pickups: activitiesData.pickups || [],
+        sportsActivities: activitiesData.sportsActivities || [],
+        activityExceptions: activitiesData.activityExceptions || [],
       },
     });
   } catch {
@@ -180,6 +214,13 @@ async function loadUserShifts(session, householdId = null) {
         eventsByVisit: {},
         actorNames: {},
       },
+      activities: {
+        loaded: true,
+        school: null,
+        pickups: [],
+        sportsActivities: [],
+        activityExceptions: [],
+      },
       calendarSources: {
         loaded: true,
         visits: [],
@@ -187,6 +228,29 @@ async function loadUserShifts(session, householdId = null) {
       },
     });
   }
+}
+
+async function refreshActivitiesState() {
+  const { session, households } = getState();
+  if (!session?.access_token) return;
+  const householdId = households?.[0]?.id || null;
+  const data = await getActivitiesWorkspaceData(session, { householdId });
+  setState({
+    activities: {
+      loaded: true,
+      school: data.school || null,
+      pickups: data.pickups || [],
+      sportsActivities: data.sportsActivities || [],
+      activityExceptions: data.activityExceptions || [],
+    },
+    calendarSources: {
+      ...getState().calendarSources,
+      school: data.school || null,
+      pickups: data.pickups || [],
+      sportsActivities: data.sportsActivities || [],
+      activityExceptions: data.activityExceptions || [],
+    },
+  });
 }
 
 async function refreshVisitsState() {
@@ -283,6 +347,8 @@ function render(state) {
     viewHtml = renderCalendarView(state, calendarUiState, shiftsUiState);
   } else if (state.route === 'visitas') {
     viewHtml = renderVisitsView(state, visitsUiState);
+  } else if (state.route === 'actividades') {
+    viewHtml = renderActivitiesView(state, activitiesUiState);
   } else if (state.route === 'configuracion') {
     viewHtml = renderSettingsView(state);
   } else {
@@ -598,12 +664,22 @@ function bindEvents() {
       shareVisitId: null,
       historyFilter: 'all',
     };
+    activitiesUiState = {
+      busy: false,
+      schoolModalOpen: false,
+      pickupModalOpen: false,
+      pickupDraft: null,
+      sportModalOpen: false,
+      sportDraft: null,
+      exceptionContext: null,
+    };
     setState({
       session: null,
       profile: null,
       households: [],
       shifts: { loaded: false, cycle: null, exceptions: [] },
       visits: { loaded: false, items: [], versionsByVisit: {}, eventsByVisit: {}, actorNames: {} },
+      activities: { loaded: false, school: null, pickups: [], sportsActivities: [], activityExceptions: [] },
       calendarSources: { loaded: false, visits: [], activities: [] },
       recoveryMode: false,
       route: 'inicio',
@@ -614,6 +690,7 @@ function bindEvents() {
 
   bindShiftsAndCalendarEvents();
   bindVisitsEvents();
+  bindActivitiesEvents();
 }
 
 function readCycleDraftFromForm() {
@@ -1324,6 +1401,338 @@ function bindVisitsEvents() {
       };
       render(getState());
     });
+  });
+}
+
+function bindActivitiesEvents() {
+  document.getElementById('btn-config-school')?.addEventListener('click', () => {
+    activitiesUiState = { ...activitiesUiState, schoolModalOpen: true };
+    render(getState());
+  });
+
+  document.getElementById('btn-close-school-modal')?.addEventListener('click', () => {
+    activitiesUiState = { ...activitiesUiState, schoolModalOpen: false };
+    render(getState());
+  });
+
+  document.getElementById('school-modal-backdrop')?.addEventListener('click', (e) => {
+    if (e.target.id === 'school-modal-backdrop') {
+      activitiesUiState = { ...activitiesUiState, schoolModalOpen: false };
+      render(getState());
+    }
+  });
+
+  document.getElementById('form-school-config')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const { session, households } = getState();
+    const householdId = households?.[0]?.id || null;
+    if (!session || !householdId) return;
+
+    const form = new FormData(e.currentTarget);
+    const weeklySchedule = WEEKDAYS.map((w) => ({
+      weekday: w.weekday,
+      label: w.label,
+      enabled: Boolean(form.get(`day_enabled_${w.weekday}`)),
+      entryTime: String(form.get(`day_entry_${w.weekday}`) || ''),
+      exitTime: String(form.get(`day_exit_${w.weekday}`) || ''),
+    }));
+
+    activitiesUiState = { ...activitiesUiState, busy: true };
+    render(getState());
+
+    try {
+      await saveSchoolConfig(session, {
+        householdId,
+        name: String(form.get('name') || ''),
+        address: String(form.get('address') || ''),
+        notes: String(form.get('notes') || ''),
+        weeklySchedule,
+      });
+      activitiesUiState = { ...activitiesUiState, busy: false, schoolModalOpen: false };
+      await refreshActivitiesState();
+      showToast('Colegio y horarios guardados.');
+    } catch (err) {
+      activitiesUiState = { ...activitiesUiState, busy: false };
+      render(getState());
+      showToast(err.message || 'No se pudo guardar el colegio.', { variant: 'error' });
+    }
+  });
+
+  // Retiros del colegio
+  document.getElementById('btn-new-pickup')?.addEventListener('click', () => {
+    activitiesUiState = { ...activitiesUiState, pickupModalOpen: true, pickupDraft: {} };
+    render(getState());
+  });
+
+  document.querySelectorAll('[data-edit-pickup]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.getAttribute('data-edit-pickup');
+      const pickup = (getState().activities?.pickups || []).find((p) => p.id === id);
+      if (!pickup) return;
+      activitiesUiState = { ...activitiesUiState, pickupModalOpen: true, pickupDraft: pickup };
+      render(getState());
+    });
+  });
+
+  document.getElementById('btn-close-pickup-modal')?.addEventListener('click', () => {
+    activitiesUiState = { ...activitiesUiState, pickupModalOpen: false, pickupDraft: null };
+    render(getState());
+  });
+
+  document.getElementById('pickup-modal-backdrop')?.addEventListener('click', (e) => {
+    if (e.target.id === 'pickup-modal-backdrop') {
+      activitiesUiState = { ...activitiesUiState, pickupModalOpen: false, pickupDraft: null };
+      render(getState());
+    }
+  });
+
+  document.getElementById('pickup-is-recurring')?.addEventListener('change', (e) => {
+    const wrap = document.getElementById('pickup-weekday-wrap');
+    if (wrap) wrap.classList.toggle('sr-only', !e.currentTarget.checked);
+  });
+
+  document.getElementById('pickup-by-preset')?.addEventListener('change', (e) => {
+    const inp = document.getElementById('pickup-by-custom');
+    if (inp) inp.classList.toggle('sr-only', e.currentTarget.value !== 'Otra persona');
+  });
+
+  document.getElementById('form-school-pickup')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const { session, households } = getState();
+    const householdId = households?.[0]?.id || null;
+    if (!session || !householdId) return;
+
+    const form = new FormData(e.currentTarget);
+    const isRecurring = Boolean(document.getElementById('pickup-is-recurring')?.checked);
+    activitiesUiState = { ...activitiesUiState, busy: true };
+    render(getState());
+
+    try {
+      await saveSchoolPickup(session, {
+        id: String(form.get('id') || '') || null,
+        householdId,
+        pickupDate: String(form.get('pickupDate') || ''),
+        isRecurring,
+        recurrenceWeekday: isRecurring ? Number(form.get('recurrenceWeekday')) : null,
+        pickupTime: String(form.get('pickupTime') || ''),
+        pickupBy: resolvePickupBy(form.get('pickupByPreset'), form.get('pickupByCustom')),
+        pickupPlace: String(form.get('pickupPlace') || 'Colegio'),
+        destination: String(form.get('destination') || ''),
+        linkedVisitId: String(form.get('linkedVisitId') || '') || null,
+        notes: String(form.get('notes') || ''),
+      });
+      activitiesUiState = { ...activitiesUiState, busy: false, pickupModalOpen: false, pickupDraft: null };
+      await refreshActivitiesState();
+      showToast('Retiro guardado.');
+    } catch (err) {
+      activitiesUiState = { ...activitiesUiState, busy: false };
+      render(getState());
+      showToast(err.message || 'No se pudo guardar el retiro.', { variant: 'error' });
+    }
+  });
+
+  document.querySelectorAll('[data-suspend-pickup]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id = btn.getAttribute('data-suspend-pickup');
+      const pickup = (getState().activities?.pickups || []).find((p) => p.id === id);
+      if (!pickup) return;
+      try {
+        await suspendSchoolPickup(getState().session, { pickup });
+        await refreshActivitiesState();
+        showToast('Retiro suspendido conservando historial.');
+      } catch (err) {
+        showToast(err.message, { variant: 'error' });
+      }
+    });
+  });
+
+  // Fútbol y actividades deportivas
+  document.getElementById('btn-new-training')?.addEventListener('click', () => {
+    activitiesUiState = {
+      ...activitiesUiState,
+      sportModalOpen: true,
+      sportDraft: { activity_type: 'training', is_recurring: true },
+    };
+    render(getState());
+  });
+
+  document.getElementById('btn-new-match')?.addEventListener('click', () => {
+    activitiesUiState = {
+      ...activitiesUiState,
+      sportModalOpen: true,
+      sportDraft: { activity_type: 'match', is_recurring: false },
+    };
+    render(getState());
+  });
+
+  document.querySelectorAll('[data-edit-sport]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.getAttribute('data-edit-sport');
+      const act = (getState().activities?.sportsActivities || []).find((a) => a.id === id);
+      if (!act) return;
+      activitiesUiState = { ...activitiesUiState, sportModalOpen: true, sportDraft: act };
+      render(getState());
+    });
+  });
+
+  document.getElementById('btn-close-sport-modal')?.addEventListener('click', () => {
+    activitiesUiState = { ...activitiesUiState, sportModalOpen: false, sportDraft: null };
+    render(getState());
+  });
+
+  document.getElementById('sport-modal-backdrop')?.addEventListener('click', (e) => {
+    if (e.target.id === 'sport-modal-backdrop') {
+      activitiesUiState = { ...activitiesUiState, sportModalOpen: false, sportDraft: null };
+      render(getState());
+    }
+  });
+
+  document.getElementById('sport-is-recurring')?.addEventListener('change', (e) => {
+    const wrap = document.getElementById('sport-weekday-wrap');
+    if (wrap) wrap.classList.toggle('sr-only', !e.currentTarget.checked);
+  });
+
+  document.getElementById('form-sport-activity')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const { session, households, activities } = getState();
+    const householdId = households?.[0]?.id || null;
+    if (!session || !householdId) return;
+
+    const form = new FormData(e.currentTarget);
+    const id = String(form.get('id') || '');
+    const existing = id
+      ? (activities?.sportsActivities || []).find((a) => a.id === id) || null
+      : null;
+    const isRecurring = Boolean(document.getElementById('sport-is-recurring')?.checked);
+    const actDate = String(form.get('activityDate') || '');
+
+    activitiesUiState = { ...activitiesUiState, busy: true };
+    render(getState());
+
+    try {
+      await saveSportsActivity(session, {
+        existing,
+        householdId,
+        activityType: String(form.get('activityType') || 'training'),
+        title: String(form.get('title') || ''),
+        activityDate: actDate,
+        startTime: String(form.get('startTime') || ''),
+        endTime: String(form.get('endTime') || ''),
+        location: String(form.get('location') || ''),
+        teamCategory: String(form.get('teamCategory') || ''),
+        notes: String(form.get('notes') || ''),
+        isRecurring,
+        recurrenceWeekday: isRecurring ? Number(form.get('recurrenceWeekday')) : null,
+        effectiveFrom: actDate,
+      });
+      activitiesUiState = { ...activitiesUiState, busy: false, sportModalOpen: false, sportDraft: null };
+      await refreshActivitiesState();
+      showToast('Actividad deportiva guardada.');
+    } catch (err) {
+      activitiesUiState = { ...activitiesUiState, busy: false };
+      render(getState());
+      showToast(err.message || 'No se pudo guardar la actividad.', { variant: 'error' });
+    }
+  });
+
+  document.querySelectorAll('[data-suspend-sport]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id = btn.getAttribute('data-suspend-sport');
+      const activity = (getState().activities?.sportsActivities || []).find((a) => a.id === id);
+      if (!activity) return;
+      try {
+        await suspendSportsActivity(getState().session, { activity });
+        await refreshActivitiesState();
+        showToast('Actividad suspendida conservando historial.');
+      } catch (err) {
+        showToast(err.message, { variant: 'error' });
+      }
+    });
+  });
+
+  // Excepciones puntuales de actividades o retiros recurrentes
+  document.querySelectorAll('[data-ex-sport]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.getAttribute('data-ex-sport');
+      const act = (getState().activities?.sportsActivities || []).find((a) => a.id === id);
+      if (!act) return;
+      activitiesUiState = {
+        ...activitiesUiState,
+        exceptionContext: {
+          targetKind: 'sports_activity',
+          targetId: act.id,
+          label: act.title,
+          startTime: act.start_time,
+          endTime: act.end_time,
+          location: act.location,
+        },
+      };
+      render(getState());
+    });
+  });
+
+  document.querySelectorAll('[data-ex-pickup]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.getAttribute('data-ex-pickup');
+      const pk = (getState().activities?.pickups || []).find((p) => p.id === id);
+      if (!pk) return;
+      activitiesUiState = {
+        ...activitiesUiState,
+        exceptionContext: {
+          targetKind: 'school_pickup',
+          targetId: pk.id,
+          label: `Retiro (${pk.pickup_by})`,
+          startTime: pk.pickup_time,
+          location: pk.pickup_place,
+        },
+      };
+      render(getState());
+    });
+  });
+
+  document.getElementById('btn-close-act-ex')?.addEventListener('click', () => {
+    activitiesUiState = { ...activitiesUiState, exceptionContext: null };
+    render(getState());
+  });
+
+  document.getElementById('act-exception-backdrop')?.addEventListener('click', (e) => {
+    if (e.target.id === 'act-exception-backdrop') {
+      activitiesUiState = { ...activitiesUiState, exceptionContext: null };
+      render(getState());
+    }
+  });
+
+  document.getElementById('form-activity-exception')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const { session, households } = getState();
+    const householdId = households?.[0]?.id || null;
+    if (!session || !householdId) return;
+
+    const form = new FormData(e.currentTarget);
+    activitiesUiState = { ...activitiesUiState, busy: true };
+    render(getState());
+
+    try {
+      await upsertActivityException(session, {
+        householdId,
+        targetKind: String(form.get('targetKind') || ''),
+        targetId: String(form.get('targetId') || ''),
+        exceptionDate: String(form.get('exceptionDate') || ''),
+        action: String(form.get('action') || 'modified'),
+        overrideStartTime: String(form.get('overrideStartTime') || '') || null,
+        overrideEndTime: String(form.get('overrideEndTime') || '') || null,
+        overrideLocation: String(form.get('overrideLocation') || '') || null,
+        overridePickupBy: String(form.get('overridePickupBy') || '') || null,
+        notes: String(form.get('notes') || ''),
+      });
+      activitiesUiState = { ...activitiesUiState, busy: false, exceptionContext: null };
+      await refreshActivitiesState();
+      showToast('Excepción guardada para esa fecha.');
+    } catch (err) {
+      activitiesUiState = { ...activitiesUiState, busy: false };
+      render(getState());
+      showToast(err.message || 'No se pudo guardar la excepción.', { variant: 'error' });
+    }
   });
 }
 

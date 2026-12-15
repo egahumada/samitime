@@ -1,5 +1,6 @@
 import { CALENDAR_FILTER_KEYS, DEFAULT_CALENDAR_FILTERS } from '../domain/calendar.js';
 import { getVisitsWorkspaceData } from './visits-db.js';
+import { getActivitiesWorkspaceData } from './activities-db.js';
 
 const FILTER_STORAGE_KEY = 'samitime.calendar.filters';
 const LEGEND_STORAGE_KEY = 'samitime.calendar.legendOpen';
@@ -55,16 +56,18 @@ export function saveLegendOpenPreference(open) {
  */
 export async function fetchExternalCalendarSources(session, { householdId = null } = {}) {
   let visits = [];
+  let activitiesData = { school: null, pickups: [], sportsActivities: [], activityExceptions: [] };
   if (session?.access_token) {
-    try {
-      const data = await getVisitsWorkspaceData(session, { householdId });
-      visits = data.visits || [];
-    } catch {
-      visits = [];
-    }
+    const [visitsRes, actRes] = await Promise.all([
+      getVisitsWorkspaceData(session, { householdId }).catch(() => ({ visits: [] })),
+      getActivitiesWorkspaceData(session, { householdId }).catch(() => activitiesData),
+    ]);
+    visits = visitsRes.visits || [];
+    activitiesData = actRes;
   }
   return {
     visits,
     activities: [],
+    ...activitiesData,
   };
 }
