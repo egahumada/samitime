@@ -7,8 +7,8 @@ const STORAGE_KEY = 'samitime.supabase.config';
  * Nunca coloques aquí una clave `service_role`.
  */
 export const DEFAULT_CONFIG = {
-  supabaseUrl: '',
-  supabaseAnonKey: '',
+  supabaseUrl: 'https://dlvcyjrkhzvfgwntxmky.supabase.co',
+  supabaseAnonKey: 'sb_publishable_WWzrvwVHvqCYN5AWHM2bvw_ycuzHAdr',
 };
 
 function decodeJwtPayload(token) {
@@ -42,6 +42,13 @@ export function validateSupabaseConfig({ supabaseUrl, supabaseAnonKey }) {
   const isLocal = parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost';
   if (parsed.protocol !== 'https:' && !(isLocal && parsed.protocol === 'http:')) {
     return { valid: false, reason: 'La URL de Supabase debe usar HTTPS.' };
+  }
+
+  if (cleanKey.startsWith('sb_secret_')) {
+    return {
+      valid: false,
+      reason: 'Por seguridad, nunca uses una clave secreta (sb_secret_) en el navegador. Usa únicamente la clave pública publishable / anon.',
+    };
   }
 
   const jwt = decodeJwtPayload(cleanKey);

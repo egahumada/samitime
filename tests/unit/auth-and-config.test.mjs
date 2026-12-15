@@ -51,6 +51,13 @@ test('Config validation rejects service_role keys and enforces HTTPS outside loc
   assert.equal(resRole.valid, false);
   assert.match(resRole.reason, /service_role/i);
 
+  const resSecret = validateSupabaseConfig({
+    supabaseUrl: 'https://demo.supabase.co',
+    supabaseAnonKey: 'sb_secret_example123',
+  });
+  assert.equal(resSecret.valid, false);
+  assert.match(resSecret.reason, /sb_secret_/i);
+
   const resHttp = validateSupabaseConfig({
     supabaseUrl: 'http://example.com',
     supabaseAnonKey: 'anon-key',
