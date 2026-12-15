@@ -1,0 +1,90 @@
+const CACHE_NAME = 'samitime-shell-v1-stage1';
+
+const APP_SHELL_ASSETS = [
+  '/',
+  '/index.html',
+  '/manifest.json',
+  '/src/styles/tokens.css',
+  '/src/styles/app.css',
+  '/src/app.js',
+  '/src/config.js',
+  '/src/state/store.js',
+  '/src/services/theme.js',
+  '/src/services/pwa.js',
+  '/src/services/supabase-auth.js',
+  '/src/services/supabase-db.js',
+  '/src/ui/icons.js',
+  '/src/ui/components/navigation.js',
+  '/src/ui/components/toast.js',
+  '/src/ui/views/auth-view.js',
+  '/src/ui/views/home-view.js',
+  '/src/ui/views/empty-modules-view.js',
+  '/src/ui/views/settings-view.js',
+  '/icons/icon.svg',
+  '/icons/icon-180.png',
+  '/icons/icon-192.png',
+  '/icons/icon-512.png',
+];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches
+      .open(CACHE_NAME)
+      .then((cache) => cache.addAll(APP_SHELL_ASSETS))
+      .then(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key)))
+      )
+      .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener('fetch', (event) => {
+  const { request } = event;
+  if (request.method !== 'GET') return;
+
+  const url = new URL(request.url);
+
+  // Never cache Supabase Auth/REST requests or cross-origin API calls
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/auth/') || url.pathname.startsWith('/rest/')) return;
+
+  // Network-first for navigation and runtime config so updates take effect cleanly
+  if (request.mode === 'navigate' || url.pathname === '/src/config.js') {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (response && response.ok && url.pathname !== '/src/config.js') {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+          }
+          return response;
+        })
+        .catch(() => caches.match(request).then((cached) => cached || caches.match('/index.html')))
+    );
+    return;
+  }
+
+  // Stale-while-revalidate for static assets
+  event.respondWith(
+    caches.match(request).then((cached) => {
+      const fetchPromise = fetch(request)
+        .then((response) => {
+          if (response && response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+          }
+          return response;
+        })
+        .catch(() => cached);
+      return cached || fetchPromise;
+    })
+  );
+});

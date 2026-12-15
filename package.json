@@ -1,0 +1,13 @@
+{
+  "name": "samitime",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SamiTime — Etapa 1: Fundación, diseño, autenticación Supabase, RLS y PWA",
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/dev-server.mjs",
+    "test:unit": "node --test tests/unit/auth-and-config.test.mjs tests/unit/rls-sql-audit.test.mjs tests/unit/pwa-and-headers.test.mjs",
+    "test:e2e": "node tests/e2e/samitime-stage1.mjs",
+    "test": "npm run test:unit && npm run test:e2e"
+  }
+}

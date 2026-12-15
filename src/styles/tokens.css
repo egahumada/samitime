@@ -1,0 +1,92 @@
+:root {
+  /* Paleta oficial SamiTime */
+  --brand-deep: #344C43;
+  --brand-sage: #789B83;
+  --brand-soft: #B8CEB8;
+  --brand-cream: #F2EEE3;
+  --brand-white: #FFFFFF;
+
+  /* Tema claro predeterminado */
+  --bg-app: #F2EEE3;
+  --bg-surface: #FFFFFF;
+  --bg-surface-alt: #FAF8F2;
+  --bg-soft-tint: rgba(184, 206, 184, 0.28);
+  --bg-sage-tint: rgba(120, 155, 131, 0.14);
+  --bg-nav: rgba(255, 255, 255, 0.94);
+
+  --text-primary: #344C43;
+  --text-secondary: #4E675C;
+  --text-muted: #657D73;
+  --text-on-deep: #FFFFFF;
+  --text-on-sage: #FFFFFF;
+
+  --border-subtle: rgba(52, 76, 67, 0.12);
+  --border-strong: rgba(52, 76, 67, 0.24);
+  --border-soft-green: #B8CEB8;
+
+  --accent-primary: #344C43;
+  --accent-primary-hover: #293D35;
+  --accent-secondary: #789B83;
+  --accent-secondary-hover: #64876F;
+  --accent-soft: #B8CEB8;
+
+  --status-success-bg: rgba(120, 155, 131, 0.18);
+  --status-success-text: #274437;
+  --status-warning-bg: rgba(199, 146, 62, 0.16);
+  --status-warning-text: #7D5112;
+  --status-error-bg: rgba(180, 68, 62, 0.14);
+  --status-error-text: #8C2B26;
+
+  --shadow-card: 0 8px 24px rgba(52, 76, 67, 0.07);
+  --shadow-elevated: 0 14px 36px rgba(52, 76, 67, 0.12);
+
+  --radius-card: 22px;
+  --radius-md: 16px;
+  --radius-sm: 12px;
+  --radius-pill: 999px;
+
+  --font-sans: "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+
+  --nav-bottom-height: 74px;
+  --sidebar-width: 268px;
+}
+
+html[data-theme="dark"] {
+  --bg-app: #121B17;
+  --bg-surface: #1A2722;
+  --bg-surface-alt: #21312B;
+  --bg-soft-tint: rgba(184, 206, 184, 0.12);
+  --bg-sage-tint: rgba(120, 155, 131, 0.18);
+  --bg-nav: rgba(26, 39, 34, 0.96);
+
+  --text-primary: #F2EEE3;
+  --text-secondary: #D4E1D5;
+  --text-muted: #A4B8AC;
+  --text-on-deep: #F2EEE3;
+  --text-on-sage: #111A16;
+
+  --border-subtle: rgba(184, 206, 184, 0.14);
+  --border-strong: rgba(184, 206, 184, 0.28);
+  --border-soft-green: rgba(184, 206, 184, 0.36);
+
+  --accent-primary: #789B83;
+  --accent-primary-hover: #8CAE97;
+  --accent-secondary: #B8CEB8;
+  --accent-secondary-hover: #CCE0CC;
+  --accent-soft: #344C43;
+
+  --status-success-bg: rgba(120, 155, 131, 0.22);
+  --status-success-text: #D7EAD9;
+  --status-warning-bg: rgba(226, 174, 88, 0.18);
+  --status-warning-text: #F7D59C;
+  --status-error-bg: rgba(224, 102, 95, 0.2);
+  --status-error-text: #F7C1BD;
+
+  --shadow-card: 0 10px 28px rgba(0, 0, 0, 0.28);
+  --shadow-elevated: 0 16px 40px rgba(0, 0, 0, 0.38);
+}

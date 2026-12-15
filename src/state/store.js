@@ -1,0 +1,42 @@
+const listeners = new Set();
+
+const initialState = {
+  ready: false,
+  route: 'inicio', // 'inicio' | 'calendario' | 'visitas' | 'turnos' | 'configuracion'
+  theme: 'light',
+  session: null,
+  profile: null,
+  households: [],
+  activeMode: 'individual',
+  recoveryMode: false,
+  supabaseStatus: {
+    checked: false,
+    ok: false,
+    message: 'Sin verificar',
+  },
+  pwa: {
+    canInstall: false,
+    isStandalone: false,
+    swRegistered: false,
+    isIOS: false,
+  },
+};
+
+let state = { ...initialState };
+
+export function getState() {
+  return state;
+}
+
+export function setState(patch) {
+  const next = typeof patch === 'function' ? patch(state) : patch;
+  state = { ...state, ...next };
+  for (const listener of listeners) {
+    listener(state);
+  }
+}
+
+export function subscribe(listener) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}

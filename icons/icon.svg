@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="SamiTime">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#344C43" />
+      <stop offset="100%" stop-color="#273A33" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#bg)" />
+  <circle cx="256" cy="256" r="164" fill="#F2EEE3" />
+  <circle cx="256" cy="256" r="140" fill="none" stroke="#B8CEB8" stroke-width="14" />
+  <path d="M256 154 L256 256 L326 296" fill="none" stroke="#344C43" stroke-width="24" stroke-linecap="round" stroke-linejoin="round" />
+  <circle cx="256" cy="256" r="18" fill="#789B83" />
+  <circle cx="256" cy="116" r="10" fill="#789B83" />
+  <circle cx="396" cy="256" r="10" fill="#789B83" />
+  <circle cx="256" cy="396" r="10" fill="#789B83" />
+  <circle cx="116" cy="256" r="10" fill="#789B83" />
+</svg>
