@@ -264,6 +264,12 @@ html[data-theme="dark"] .card-hero {
   color: rgba(242, 238, 227, 0.84);
 }
 
+.card-hero .status-success {
+  background-color: rgba(242, 238, 227, 0.18);
+  color: #F2EEE3;
+  border: 1px solid rgba(184, 206, 184, 0.45);
+}
+
 .card-header {
   display: flex;
   align-items: center;
