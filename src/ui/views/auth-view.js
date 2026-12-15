@@ -135,6 +135,15 @@ export function renderAuthView(state, authUi = {}) {
           <button type="submit" class="btn btn-primary btn-block" ${authUi.busy ? 'disabled' : ''}>
             ${authUi.busy ? 'Ingresando…' : 'Iniciar sesión'}
           </button>
+          ${
+            authUi.canResend
+              ? `
+                <button type="button" id="btn-resend-confirmation" class="btn btn-soft btn-block" ${authUi.busy ? 'disabled' : ''}>
+                  Reenviar correo de confirmación
+                </button>
+              `
+              : ''
+          }
         </form>
       `;
 

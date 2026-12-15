@@ -4,6 +4,7 @@ import { applyTheme, getStoredTheme } from './services/theme.js';
 import { initPwa, promptPwaInstall } from './services/pwa.js';
 import {
   consumeAuthCallbackFromUrl,
+  resendSignupConfirmation,
   restoreValidSession,
   sendPasswordRecovery,
   signInWithPassword,
@@ -31,6 +32,7 @@ let authUiState = {
   busy: false,
   feedback: null,
   email: '',
+  canResend: false,
 };
 
 function getRouteFromHash() {
@@ -203,7 +205,7 @@ function bindEvents() {
 
     try {
       const session = await signInWithPassword({ email, password, remember });
-      authUiState = { mode: 'login', busy: false, feedback: null, email: '' };
+      authUiState = { mode: 'login', busy: false, feedback: null, email: '', canResend: false };
       await hydrateAuthenticatedUser(session);
       await logAuditEvent(session, {
         householdId: getState().households?.[0]?.id || null,
@@ -212,6 +214,45 @@ function bindEvents() {
       }).catch(() => {});
       navigateTo('inicio');
       showToast('Sesión iniciada correctamente.');
+    } catch (err) {
+      const needsConfirm = err.message.toLowerCase().includes('confirmar tu correo');
+      authUiState = {
+        ...authUiState,
+        busy: false,
+        canResend: needsConfirm,
+        feedback: { type: 'error', text: err.message },
+      };
+      render(getState());
+    }
+  });
+
+  document.getElementById('btn-resend-confirmation')?.addEventListener('click', async () => {
+    const emailInput = document.getElementById('login-email');
+    const email = String(emailInput?.value || authUiState.email || '').trim();
+    if (!email) {
+      authUiState = {
+        ...authUiState,
+        feedback: { type: 'warning', text: 'Escribe tu correo arriba para reenviar la confirmación.' },
+      };
+      render(getState());
+      return;
+    }
+
+    authUiState = { ...authUiState, busy: true, email };
+    render(getState());
+
+    try {
+      await resendSignupConfirmation({ email });
+      authUiState = {
+        ...authUiState,
+        busy: false,
+        canResend: true,
+        feedback: {
+          type: 'success',
+          text: 'Reenviamos el correo de confirmación. Revisa tu bandeja de entrada o spam.',
+        },
+      };
+      render(getState());
     } catch (err) {
       authUiState = {
         ...authUiState,
@@ -229,13 +270,13 @@ function bindEvents() {
     const email = form.get('email');
     const password = form.get('password');
 
-    authUiState = { ...authUiState, busy: true, feedback: null };
+    authUiState = { ...authUiState, busy: true, feedback: null, email: String(email || '') };
     render(getState());
 
     try {
       const result = await signUp({ email, password, fullName });
       if (result.session) {
-        authUiState = { mode: 'login', busy: false, feedback: null };
+        authUiState = { mode: 'login', busy: false, feedback: null, email: '', canResend: false };
         await hydrateAuthenticatedUser(result.session);
         navigateTo('inicio');
         showToast('Cuenta creada en modo individual.');
@@ -243,6 +284,8 @@ function bindEvents() {
         authUiState = {
           mode: 'login',
           busy: false,
+          email: String(email || ''),
+          canResend: true,
           feedback: {
             type: 'success',
             text: 'Cuenta creada. Revisa tu correo para confirmar tu acceso antes de entrar.',
@@ -395,6 +438,15 @@ async function bootstrap() {
 
   let recoveryMode = false;
   let activeSession = null;
+
+  if (callback?.error) {
+    authUiState = {
+      ...authUiState,
+      mode: 'login',
+      canResend: true,
+      feedback: { type: 'error', text: callback.error },
+    };
+  }
 
   if (callback?.session) {
     activeSession = callback.session;

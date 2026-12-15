@@ -190,6 +190,7 @@ test('Auth lifecycle: login, session persistence, recovery, signOut, and RLS iso
     // Error translation
     assert.match(translateAuthError('Invalid login credentials'), /incorrectos/i);
     assert.match(translateAuthError('User already registered'), /ya existe/i);
+    assert.match(translateAuthError('otp_expired'), /expiró/i);
   } finally {
     clearStoredSession();
     clearSupabaseConfig();

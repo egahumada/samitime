@@ -23,7 +23,25 @@ export function translateAuthError(message = '') {
   if (msg.includes('invalid refresh token') || msg.includes('refresh_token_not_found')) {
     return 'Tu sesión expiró. Vuelve a iniciar sesión.';
   }
+  if (msg.includes('otp_expired') || msg.includes('email link is invalid or has expired')) {
+    return 'El enlace de correo expiró o ya fue usado. Si ya confirmaste tu correo antes, prueba iniciar sesión directamente con tu correo y contraseña.';
+  }
+  if (msg.includes('access_denied')) {
+    return 'No se pudo validar el enlace de acceso. Intenta iniciar sesión o solicita un nuevo correo.';
+  }
   return message || 'No se pudo completar la operación de autenticación.';
+}
+
+function decodeJwtClaims(token) {
+  try {
+    const parts = String(token || '').split('.');
+    if (parts.length !== 3) return null;
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+    return JSON.parse(atob(padded));
+  } catch {
+    return null;
+  }
 }
 
 function getStorage(type) {
@@ -136,10 +154,14 @@ export async function signInWithPassword({ email, password, remember = true, con
   return saveSession(data, { remember, supabaseUrl: cfg.supabaseUrl });
 }
 
-export async function signUp({ email, password, fullName = '', config = null, fetchImpl = fetch }) {
+export async function signUp({ email, password, fullName = '', redirectTo = '', config = null, fetchImpl = fetch }) {
   const cfg = config || getSupabaseConfig();
   const cleanName = String(fullName || '').trim();
-  const data = await authRequest('/signup', {
+  const targetRedirect =
+    redirectTo || (typeof window !== 'undefined' ? window.location.origin : '');
+  const query = targetRedirect ? `?redirect_to=${encodeURIComponent(targetRedirect)}` : '';
+
+  const data = await authRequest(`/signup${query}`, {
     method: 'POST',
     body: {
       email: String(email || '').trim(),
@@ -159,6 +181,24 @@ export async function signUp({ email, password, fullName = '', config = null, fe
     user: data.user || session?.user || null,
     needsEmailConfirmation: !session,
   };
+}
+
+export async function resendSignupConfirmation({ email, redirectTo = '', config = null, fetchImpl = fetch }) {
+  const cfg = config || getSupabaseConfig();
+  const targetRedirect =
+    redirectTo || (typeof window !== 'undefined' ? window.location.origin : '');
+  const query = targetRedirect ? `?redirect_to=${encodeURIComponent(targetRedirect)}` : '';
+
+  await authRequest(`/resend${query}`, {
+    method: 'POST',
+    body: {
+      type: 'signup',
+      email: String(email || '').trim(),
+    },
+    config: cfg,
+    fetchImpl,
+  });
+  return true;
 }
 
 export async function sendPasswordRecovery({ email, redirectTo = '', config = null, fetchImpl = fetch }) {
@@ -259,25 +299,68 @@ export async function consumeAuthCallbackFromUrl({ config = null, fetchImpl = fe
   if (typeof window === 'undefined') return null;
 
   const hash = window.location.hash || '';
+  const search = window.location.search || '';
+  const hashParams = new URLSearchParams(hash.replace(/^#/, ''));
+  const queryParams = new URLSearchParams(search.replace(/^\?/, ''));
+
+  const errorCode = hashParams.get('error_code') || queryParams.get('error_code') || '';
+  const errorDesc =
+    hashParams.get('error_description') ||
+    queryParams.get('error_description') ||
+    hashParams.get('error') ||
+    queryParams.get('error') ||
+    '';
+
+  if (errorCode || errorDesc) {
+    window.history.replaceState({}, document.title, window.location.pathname);
+    return {
+      session: null,
+      type: 'error',
+      error: translateAuthError(errorCode || errorDesc),
+    };
+  }
+
+  const cfg = config || getSupabaseConfig();
+
+  // Support token_hash query verification (?token_hash=...&type=signup|recovery|email)
+  const tokenHash = queryParams.get('token_hash');
+  const queryType = queryParams.get('type') || 'signup';
+  if (tokenHash) {
+    window.history.replaceState({}, document.title, window.location.pathname);
+    try {
+      const data = await authRequest('/verify', {
+        method: 'POST',
+        body: { token_hash: tokenHash, type: queryType },
+        config: cfg,
+        fetchImpl,
+      });
+      const saved = data.access_token
+        ? saveSession(data, { remember: true, supabaseUrl: cfg.supabaseUrl })
+        : null;
+      return { session: saved, type: queryType };
+    } catch (err) {
+      return { session: null, type: 'error', error: err.message };
+    }
+  }
+
   if (!hash.includes('access_token=')) return null;
 
-  const params = new URLSearchParams(hash.replace(/^#/, ''));
-  const accessToken = params.get('access_token');
-  const refreshToken = params.get('refresh_token') || '';
-  const expiresIn = Number(params.get('expires_in') || 3600);
-  const type = params.get('type') || '';
+  const accessToken = hashParams.get('access_token');
+  const refreshToken = hashParams.get('refresh_token') || '';
+  const expiresIn = Number(hashParams.get('expires_in') || 3600);
+  const type = hashParams.get('type') || '';
 
   // Remove sensitive tokens from URL immediately
   window.history.replaceState({}, document.title, window.location.pathname + window.location.search);
 
   if (!accessToken) return null;
 
-  const cfg = config || getSupabaseConfig();
   let user = null;
   try {
     user = await fetchAuthUser({ accessToken, config: cfg, fetchImpl });
   } catch {
-    user = null;
+    const claims = decodeJwtClaims(accessToken);
+    user = claims?.sub ? { id: claims.sub, email: claims.email || '', user_metadata: claims.user_metadata || {} } : null;
   }
 
   const saved = saveSession(
