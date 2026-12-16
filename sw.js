@@ -1,4 +1,4 @@
-const CACHE_NAME = 'samitime-shell-v19-activities-grouped';
+const CACHE_NAME = 'samitime-shell-v20-shifts-6x2-clarity';
 
 const APP_SHELL_ASSETS = [
   '/',

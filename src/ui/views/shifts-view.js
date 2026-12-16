@@ -245,6 +245,30 @@ export function renderExceptionModal(uiState, cycle) {
   `;
 }
 
+function describePatternDays(pattern = []) {
+  if (!Array.isArray(pattern) || pattern.length !== 6) return 'Sin configurar';
+  const firstType = pattern[0]?.shiftType || 'morning';
+  const isUniform = pattern.every((d) => (d.shiftType || 'morning') === firstType);
+  if (isUniform) {
+    if (firstType === 'morning') return '6 Mañanas + 2 Libres';
+    if (firstType === 'afternoon') return '6 Tardes + 2 Libres';
+    if (firstType === 'night') return '6 Noches + 2 Libres';
+    if (firstType === 'off') return '6 Libres + 2 Libres';
+    if (firstType === 'holiday') return '6 Feriados + 2 Libres';
+    return '6 Personalizados + 2 Libres';
+  }
+  const shortCodes = pattern.map((d) => {
+    const t = d.shiftType;
+    if (t === 'morning') return 'M';
+    if (t === 'afternoon') return 'T';
+    if (t === 'night') return 'N';
+    if (t === 'holiday') return 'Fer';
+    if (t === 'off') return 'L';
+    return 'Esp';
+  });
+  return `Mixto (${shortCodes.join('·')}) + 2 L`;
+}
+
 function renderCycleConfigurator(cycleOrCycles, uiState) {
   const cycles = Array.isArray(cycleOrCycles) ? cycleOrCycles : cycleOrCycles ? [cycleOrCycles] : [];
   const editingTarget = uiState.editingCycleId
@@ -258,7 +282,12 @@ function renderCycleConfigurator(cycleOrCycles, uiState) {
       ? editingTarget.pattern_days
       : createDefaultPattern('morning'));
   const firstType = pattern[0]?.shiftType || 'morning';
-  const presetValue = SHIFT_TYPES[firstType] ? firstType : 'morning';
+  const isUniformPattern = pattern.every((d) => (d.shiftType || 'morning') === firstType);
+  const presetValue = isUniformPattern && SHIFT_TYPES[firstType] ? firstType : 'mixed';
+  const patternSummary = describePatternDays(pattern);
+  const futureOverrides = cycles.filter(
+    (c) => c.start_date > startDate && c.id !== uiState.editingCycleId
+  );
 
   return `
     <article class="card" id="cycle-config-card">
@@ -292,9 +321,14 @@ function renderCycleConfigurator(cycleOrCycles, uiState) {
           </div>
 
           <div class="field">
-            <label class="field-label" for="cycle-first-preset">Bloque inicial 6×2 (opcional)</label>
+            <label class="field-label" for="cycle-first-preset">Tipo de jornada 6×2 (6 trabajo + 2 libres)</label>
             <div style="display:flex;gap:8px;">
               <select class="field-input" id="cycle-first-preset">
+                ${
+                  presetValue === 'mixed'
+                    ? `<option value="mixed" selected>Personalizado / mixto (ver detalle abajo)</option>`
+                    : ''
+                }
                 <option value="morning" ${presetValue === 'morning' ? 'selected' : ''}>6 Mañanas + 2 Libres</option>
                 <option value="afternoon" ${presetValue === 'afternoon' ? 'selected' : ''}>6 Tardes + 2 Libres</option>
                 <option value="night" ${presetValue === 'night' ? 'selected' : ''}>6 Noches + 2 Libres</option>
@@ -302,9 +336,24 @@ function renderCycleConfigurator(cycleOrCycles, uiState) {
               </select>
               <button type="button" class="btn btn-soft btn-sm" id="btn-apply-cycle-preset">Aplicar</button>
             </div>
-            <span class="field-hint">Llena los 6 días con el mismo turno; luego puedes ajustar días individuales.</span>
+            <span class="field-hint">Bloque actual: <strong>${escapeHtml(patternSummary)}</strong>. Al elegir una opción se completan automáticamente los 6 días de trabajo iguales más 2 días libres.</span>
           </div>
         </div>
+
+        ${
+          futureOverrides.length > 0
+            ? `
+              <div class="alert-box status-warning" id="cycle-future-override-alert">
+                <strong>Hay ${futureOverrides.length} tramo${futureOverrides.length === 1 ? '' : 's'} guardado${futureOverrides.length === 1 ? '' : 's'} después del ${escapeHtml(formatDateShort(startDate))}</strong>
+                (desde ${escapeHtml(futureOverrides.map((f) => formatDateShort(f.start_date)).join(', '))}).
+                <label class="checkbox-row" style="margin-top:8px;min-height:32px;">
+                  <input type="checkbox" id="chk-replace-future-cycles" name="replaceFutureCycles" checked />
+                  <span>Reemplazar tramos posteriores a esta fecha para mantener la secuencia 6×2 continua</span>
+                </label>
+              </div>
+            `
+            : ''
+        }
 
         <div class="field">
           <label class="field-label" for="cycle-rotation-mode">Rotación cada ciclo 6×2 (días 7 y 8 siempre libres)</label>
@@ -403,6 +452,16 @@ function renderCycleConfigurator(cycleOrCycles, uiState) {
               `;
             })
             .join('')}
+
+          ${
+            pattern.some((d) => isOffShiftType(d.shiftType))
+              ? `
+                <div class="alert-box status-warning">
+                  Tienes días marcados como <strong>Libre o Feriado</strong> dentro de los Días 1–6, por lo que trabajarás menos de 6 días en este bloque. Si buscas una jornada <strong>6×2 completa (6 de trabajo + 2 libres)</strong>, selecciona arriba <em>6 Mañanas</em>, <em>6 Tardes</em> o <em>6 Noches + 2 Libres</em> y aplica días libres/feriados puntuales desde el Calendario.
+                </div>
+              `
+              : ''
+          }
 
           <div class="shift-row">
             <div class="shift-row-main">
@@ -602,13 +661,13 @@ export function renderShiftsView(state, uiState = {}) {
               <div class="shift-list">
                 ${cycles
                   .map((c) => {
-                    const firstLabel = c.pattern_days?.[0]?.label || 'Turno';
+                    const summaryLabel = describePatternDays(c.pattern_days || []);
                     const rotLabel = ROTATION_MODES[c.rotation_mode || 'none']?.shortLabel || 'Fijo';
                     return `
                       <div class="shift-row">
                         <div class="shift-row-main">
                           <span class="shift-row-date">Desde ${escapeHtml(formatDateLong(c.start_date))}</span>
-                          <span class="shift-row-time">Inicio: ${escapeHtml(firstLabel)} · ${escapeHtml(rotLabel)}</span>
+                          <span class="shift-row-time">${escapeHtml(summaryLabel)} · ${escapeHtml(rotLabel)}</span>
                         </div>
                         <div class="shift-row-actions">
                           <button type="button" class="btn btn-soft btn-sm" data-edit-cycle-id="${escapeHtml(c.id)}">Editar</button>

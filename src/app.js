@@ -1652,6 +1652,7 @@ function bindShiftsAndCalendarEvents() {
 
   const applyPresetSelection = () => {
     const presetType = document.getElementById('cycle-first-preset')?.value || 'morning';
+    if (presetType === 'mixed') return;
     const startDate = document.getElementById('cycle-start-date')?.value || toLocalDateString();
     const rotationMode = document.getElementById('cycle-rotation-mode')?.value || 'forward';
     shiftsUiState = {
@@ -1662,6 +1663,17 @@ function bindShiftsAndCalendarEvents() {
     };
     render(getState());
   };
+
+  document.getElementById('cycle-start-date')?.addEventListener('change', () => {
+    const { startDate, rotationMode, pattern } = readCycleDraftFromForm();
+    shiftsUiState = {
+      ...shiftsUiState,
+      draftStartDate: startDate,
+      draftRotationMode: rotationMode,
+      draftPattern: pattern,
+    };
+    render(getState());
+  });
 
   document.getElementById('btn-apply-cycle-preset')?.addEventListener('click', applyPresetSelection);
   document.getElementById('cycle-first-preset')?.addEventListener('change', applyPresetSelection);
@@ -1709,12 +1721,16 @@ function bindShiftsAndCalendarEvents() {
     render(getState());
 
     try {
+      const replaceFutureCycles = Boolean(
+        document.getElementById('chk-replace-future-cycles')?.checked
+      );
       const saved = await saveShiftCycle(session, {
         id: shiftsUiState.editingCycleId || null,
         householdId: getCurrentHouseholdId(),
         startDate,
         patternDays: pattern,
         rotationMode,
+        replaceFutureCycles,
       });
       const cycles = await getShiftCycles(session).catch(() => [saved].filter(Boolean));
       const todayStr = toLocalDateString();

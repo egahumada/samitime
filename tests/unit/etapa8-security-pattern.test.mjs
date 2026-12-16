@@ -362,6 +362,28 @@ test('Sami companion cubre los 8 estados requeridos y RLS protege shift_correcti
       /propietario/i
     );
     await deleteShiftException(ownerSession, { exceptionDate: '2026-12-04', householdId: hhId }, { config: cfg });
+
+    // Replacing future tramos when configuring 6x2 from an earlier start_date removes leftover future overrides
+    const cycleNight = await saveShiftCycle(
+      ownerSession,
+      {
+        householdId: hhId,
+        startDate: '2026-12-05',
+        rotationMode: 'forward',
+        patternDays: createDefaultPattern('night'),
+        replaceFutureCycles: true,
+      },
+      { config: cfg }
+    );
+    const cleanedShared = await getHouseholdSharedCalendarShifts(
+      memberSession,
+      { householdId: hhId, startDate: '2026-12-05', endDate: '2026-12-12' },
+      { config: cfg }
+    );
+    assert.equal(cleanedShared.length, 8);
+    assert.equal(cleanedShared.slice(0, 6).every((s) => s.shift_type === 'night'), true);
+    assert.equal(cleanedShared.slice(6, 8).every((s) => s.shift_type === 'off'), true);
+    assert.ok(cycleNight?.id);
   } finally {
     clearSupabaseConfig();
     await mock.close();

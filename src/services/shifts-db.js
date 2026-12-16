@@ -80,6 +80,7 @@ export async function saveShiftCycle(
     patternDays,
     rotationMode = 'forward',
     preserveHistory = true,
+    replaceFutureCycles = false,
   },
   options = {}
 ) {
@@ -137,6 +138,40 @@ export async function saveShiftCycle(
       ...options,
     });
     savedCycle = Array.isArray(rows) ? rows[0] || null : rows;
+  }
+
+  if (replaceFutureCycles && savedCycle?.id) {
+    const futureCycles = existingCycles.filter(
+      (c) => c.id !== savedCycle.id && c.start_date > startDate
+    );
+    for (const fc of futureCycles) {
+      await shiftRestRequest(
+        `/shift_corrections?user_id=eq.${encodeURIComponent(userId)}&cycle_id=eq.${encodeURIComponent(fc.id)}`,
+        {
+          method: 'PATCH',
+          body: { cycle_id: savedCycle.id },
+          session,
+          ...options,
+        }
+      ).catch(() => {});
+      await shiftRestRequest(
+        `/shift_exceptions?user_id=eq.${encodeURIComponent(userId)}&cycle_id=eq.${encodeURIComponent(fc.id)}`,
+        {
+          method: 'PATCH',
+          body: { cycle_id: savedCycle.id },
+          session,
+          ...options,
+        }
+      ).catch(() => {});
+      await shiftRestRequest(
+        `/shift_cycles?id=eq.${encodeURIComponent(fc.id)}&user_id=eq.${encodeURIComponent(userId)}`,
+        {
+          method: 'DELETE',
+          session,
+          ...options,
+        }
+      );
+    }
   }
 
   await logAuditEvent(
