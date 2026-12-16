@@ -96,6 +96,7 @@ create policy "invitations_select_owner_or_invitee"
   );
 
 drop policy if exists "invitations_insert_admin" on public.invitations;
+drop policy if exists "invitations_insert_owner" on public.invitations;
 create policy "invitations_insert_owner"
   on public.invitations
   for insert
@@ -103,6 +104,7 @@ create policy "invitations_insert_owner"
   with check (public.is_household_owner(household_id) and role = 'member');
 
 drop policy if exists "invitations_update_admin" on public.invitations;
+drop policy if exists "invitations_update_owner" on public.invitations;
 create policy "invitations_update_owner"
   on public.invitations
   for update
@@ -111,6 +113,7 @@ create policy "invitations_update_owner"
   with check (public.is_household_owner(household_id));
 
 drop policy if exists "invitations_delete_admin" on public.invitations;
+drop policy if exists "invitations_delete_owner" on public.invitations;
 create policy "invitations_delete_owner"
   on public.invitations
   for delete
@@ -559,50 +562,59 @@ create trigger trg_activity_exceptions_integrity
   for each row execute function public.enforce_activity_household_integrity();
 
 drop policy if exists "schools_insert_member" on public.schools;
+drop policy if exists "schools_insert_owner" on public.schools;
 create policy "schools_insert_owner"
   on public.schools for insert to authenticated
   with check (created_by = auth.uid() and public.is_household_owner(household_id));
 
 drop policy if exists "schools_update_member" on public.schools;
+drop policy if exists "schools_update_owner" on public.schools;
 create policy "schools_update_owner"
   on public.schools for update to authenticated
   using (public.is_household_owner(household_id))
   with check (public.is_household_owner(household_id));
 
 drop policy if exists "school_pickups_insert_member" on public.school_pickups;
+drop policy if exists "school_pickups_insert_owner" on public.school_pickups;
 create policy "school_pickups_insert_owner"
   on public.school_pickups for insert to authenticated
   with check (created_by = auth.uid() and public.is_household_owner(household_id));
 
 drop policy if exists "school_pickups_update_member" on public.school_pickups;
+drop policy if exists "school_pickups_update_owner" on public.school_pickups;
 create policy "school_pickups_update_owner"
   on public.school_pickups for update to authenticated
   using (public.is_household_owner(household_id))
   with check (public.is_household_owner(household_id));
 
 drop policy if exists "sports_activities_insert_member" on public.sports_activities;
+drop policy if exists "sports_activities_insert_owner" on public.sports_activities;
 create policy "sports_activities_insert_owner"
   on public.sports_activities for insert to authenticated
   with check (created_by = auth.uid() and public.is_household_owner(household_id));
 
 drop policy if exists "sports_activities_update_member" on public.sports_activities;
+drop policy if exists "sports_activities_update_owner" on public.sports_activities;
 create policy "sports_activities_update_owner"
   on public.sports_activities for update to authenticated
   using (public.is_household_owner(household_id))
   with check (public.is_household_owner(household_id));
 
 drop policy if exists "activity_exceptions_insert_member" on public.activity_exceptions;
+drop policy if exists "activity_exceptions_insert_owner" on public.activity_exceptions;
 create policy "activity_exceptions_insert_owner"
   on public.activity_exceptions for insert to authenticated
   with check (created_by = auth.uid() and public.is_household_owner(household_id));
 
 drop policy if exists "activity_exceptions_update_member" on public.activity_exceptions;
+drop policy if exists "activity_exceptions_update_owner" on public.activity_exceptions;
 create policy "activity_exceptions_update_owner"
   on public.activity_exceptions for update to authenticated
   using (public.is_household_owner(household_id))
   with check (public.is_household_owner(household_id));
 
 drop policy if exists "activity_exceptions_delete_member" on public.activity_exceptions;
+drop policy if exists "activity_exceptions_delete_owner" on public.activity_exceptions;
 create policy "activity_exceptions_delete_owner"
   on public.activity_exceptions for delete to authenticated
   using (public.is_household_owner(household_id));
