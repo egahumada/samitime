@@ -7,19 +7,30 @@ begin;
 
 do $$
 declare
-  v_owner uuid := '11111111-1111-4111-8111-111111111111';
+  v_owner uuid;
   v_member uuid := '22222222-2222-4222-8222-222222222222';
   v_hh uuid := '44444444-4444-4444-8444-444444444444';
   v_visit uuid := '55555555-5555-4555-8555-555555555555';
 begin
-  insert into auth.users (id, email) values
-    (v_owner, 'egahumada@gmail.com'),
-    (v_member, 'invitado.test@samitime.test')
+  select id into v_owner
+  from auth.users
+  where lower(email) = 'egahumada@gmail.com'
+  limit 1;
+
+  if v_owner is null then
+    v_owner := '11111111-1111-4111-8111-111111111111';
+    insert into auth.users (id, email)
+    values (v_owner, 'egahumada@gmail.com')
+    on conflict (id) do nothing;
+  end if;
+
+  insert into auth.users (id, email)
+  values (v_member, 'invitado.rls8@samitime.test')
   on conflict (id) do nothing;
 
   insert into public.profiles (id, email, full_name, display_name, active_mode) values
     (v_owner, 'egahumada@gmail.com', 'Enzo', 'Enzo', 'family'),
-    (v_member, 'invitado.test@samitime.test', 'Invitado', 'Invitado', 'family')
+    (v_member, 'invitado.rls8@samitime.test', 'Invitado', 'Invitado', 'family')
   on conflict (id) do nothing;
 
   insert into public.households (id, name, kind, owner_id)
@@ -44,7 +55,7 @@ begin
   );
 
   -- Miembro NO puede crear propuesta interna
-  perform set_config('request.jwt.claims', json_build_object('sub', v_member::text, 'email', 'invitado.test@samitime.test', 'role', 'authenticated')::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', v_member::text, 'email', 'invitado.rls8@samitime.test', 'role', 'authenticated')::text, true);
   begin
     insert into public.visits (
       household_id, created_by, status, current_version_number,
