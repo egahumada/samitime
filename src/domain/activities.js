@@ -17,22 +17,25 @@ export const WEEKDAYS = [
   { weekday: 7, label: 'Domingo', short: 'Dom' },
 ];
 
-export const SPORTS_TYPES = {
-  training: { id: 'training', label: 'Entrenamiento', category: 'sport' },
-  match: { id: 'match', label: 'Partido', category: 'sport' },
+export const SCHOOL_ACTIVITY_TYPES = {
   school_work: { id: 'school_work', label: 'Trabajo escolar / Tarea', category: 'school' },
+  study: { id: 'study', label: 'Estudio / Lectura / Evaluación', category: 'school' },
   parent_meeting: { id: 'parent_meeting', label: 'Reunión de apoderados', category: 'school' },
-  study: { id: 'study', label: 'Estudio / Evaluación', category: 'school' },
-  school_event: { id: 'school_event', label: 'Actividad escolar', category: 'school' },
-  special: { id: 'special', label: 'Actividad especial', category: 'other' },
+  school_event: { id: 'school_event', label: 'Otra actividad escolar', category: 'school' },
 };
 
-export const SCHOOL_ACTIVITY_TYPE_IDS = new Set([
-  'school_work',
-  'parent_meeting',
-  'study',
-  'school_event',
-]);
+export const SPORT_RECREATION_TYPES = {
+  training: { id: 'training', label: 'Entrenamiento (fútbol u otro deporte)', category: 'sport' },
+  match: { id: 'match', label: 'Partido o campeonato', category: 'sport' },
+  special: { id: 'special', label: 'Otra actividad deportiva o recreativa', category: 'other' },
+};
+
+export const SPORTS_TYPES = {
+  ...SPORT_RECREATION_TYPES,
+  ...SCHOOL_ACTIVITY_TYPES,
+};
+
+export const SCHOOL_ACTIVITY_TYPE_IDS = new Set(Object.keys(SCHOOL_ACTIVITY_TYPES));
 
 export const PICKUP_BY_OPTIONS = ['Papá', 'Mamá', 'Otra persona'];
 

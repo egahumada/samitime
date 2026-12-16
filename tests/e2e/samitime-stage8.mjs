@@ -309,20 +309,37 @@ async function main() {
       futureTramoDate
     );
 
-    // Member enters a shared school meeting/homework activity via Colegio y Fútbol
+    // Member enters a shared school task (Artes / comentarios) and a sport/recreation item via grouped buttons
     await pageMember.click('[data-view="calendario"] [data-nav="actividades"]');
     await pageMember.waitForSelector('#btn-new-school-activity');
     await pageMember.click('#btn-new-school-activity');
-    await pageMember.selectOption('#sport-type', 'parent_meeting');
-    await pageMember.fill('#sport-title', 'Reunión apoderados 4° Básico');
+    // Verify school modal only lists netamente school options (no training/match)
+    const schoolOpts = await pageMember.locator('#sport-type option').allTextContents();
+    assert.equal(schoolOpts.some((t) => /Partido/i.test(t)), false, 'School modal must keep school topics separate from sports');
+    await pageMember.selectOption('#sport-type', 'school_work');
+    await pageMember.fill('#sport-title', 'Trabajo de Artes Visuales');
     await pageMember.fill('#sport-date', addDays(todayStr, 6));
-    await pageMember.fill('#sport-start', '18:30');
-    await pageMember.fill('#sport-end', '19:30');
-    await pageMember.fill('#sport-location', 'Sala 4');
+    await pageMember.fill('#sport-start', '16:30');
+    await pageMember.fill('#sport-end', '17:30');
+    await pageMember.fill('#sport-location', 'En casa');
+    await pageMember.fill('#sport-team', 'Artes 4° Básico');
+    await pageMember.fill('#sport-notes', 'Llevar cartulina de colores y Sami debe leer capítulo 2 del libro.');
     await pageMember.click('#form-sport-activity button[type="submit"]');
     await pageMember.waitForSelector('#sport-modal-backdrop', { state: 'detached' });
     const schoolSecText = await pageMember.textContent('#card-school-section');
-    assert.match(schoolSecText, /Reunión apoderados 4° Básico/);
+    assert.match(schoolSecText, /Trabajo de Artes Visuales/);
+    assert.match(schoolSecText, /capítulo 2 del libro/);
+
+    // Verify Deporte y recreación unifies training / match / recreation
+    await pageMember.click('#btn-new-sport-activity');
+    await pageMember.waitForSelector('#sport-modal-backdrop');
+    const sportOpts = await pageMember.locator('#sport-type option').allTextContents();
+    assert.equal(sportOpts.some((t) => /Entrenamiento/i.test(t)), true);
+    assert.equal(sportOpts.some((t) => /Partido/i.test(t)), true);
+    assert.equal(sportOpts.some((t) => /recreativa/i.test(t)), true);
+    assert.equal(sportOpts.some((t) => /Reunión de apoderados/i.test(t)), false);
+    await pageMember.click('#btn-close-sport-modal');
+    await pageMember.waitForSelector('#sport-modal-backdrop', { state: 'detached' });
 
     // Member sets up pattern -> locks -> tests logout from Lock Screen
     await pageMember.click('#btn-open-settings');

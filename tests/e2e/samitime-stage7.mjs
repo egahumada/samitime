@@ -72,8 +72,9 @@ async function runStage7DesktopE2E(appUrl, mock) {
     await pagePapa.click('.sidebar-rail [data-nav="calendario"]');
     await pagePapa.waitForSelector('.calendar-grid');
     await pagePapa.click('[data-nav="actividades"]');
-    await pagePapa.waitForSelector('#btn-new-match');
-    await pagePapa.click('#btn-new-match');
+    await pagePapa.waitForSelector('#btn-new-sport-activity');
+    await pagePapa.click('#btn-new-sport-activity');
+    await pagePapa.selectOption('#sport-type', 'match');
     await pagePapa.fill('#sport-title', 'Partido Liga Infantil');
     await pagePapa.fill('#sport-date', visitTomorrow);
     await pagePapa.fill('#sport-start', '11:00');

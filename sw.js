@@ -1,4 +1,4 @@
-const CACHE_NAME = 'samitime-shell-v18-activities-mobile-ui';
+const CACHE_NAME = 'samitime-shell-v19-activities-grouped';
 
 const APP_SHELL_ASSETS = [
   '/',

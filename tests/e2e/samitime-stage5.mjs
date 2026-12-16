@@ -103,9 +103,11 @@ async function runStage5DesktopAndAndroid(appUrl, mock) {
       document.querySelector('[data-pickup-row]')?.innerText.includes('14:15')
     );
 
-    // 3) Register recurring training + exception + suspend
-    await page.click('#btn-new-training');
+    // 3) Register recurring training via Deporte y recreación + exception + suspend
+    await page.click('#btn-new-sport-activity');
     await page.waitForSelector('#form-sport-activity');
+    await page.selectOption('#sport-type', 'training');
+    await page.check('#sport-is-recurring');
     await page.fill('#sport-title', 'Entrenamiento Base');
     await page.fill('#sport-date', trainingDate);
     await page.selectOption('#sport-weekday', String(trainingWeekday));
@@ -127,8 +129,9 @@ async function runStage5DesktopAndAndroid(appUrl, mock) {
     await page.waitForSelector('#card-sports-section');
 
     // 4) Register individual match on matchDate overlapping confirmed visit -> conflict warning shown, visit untouched!
-    await page.click('#btn-new-match');
+    await page.click('#btn-new-sport-activity');
     await page.waitForSelector('#form-sport-activity');
+    await page.selectOption('#sport-type', 'match');
     await page.fill('#sport-title', 'Partido Fin de Semana');
     await page.fill('#sport-date', matchDate);
     await page.fill('#sport-start', '11:00');

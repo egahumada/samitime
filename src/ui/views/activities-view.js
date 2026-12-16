@@ -1,6 +1,8 @@
 import {
   PICKUP_BY_OPTIONS,
   SCHOOL_ACTIVITY_TYPE_IDS,
+  SCHOOL_ACTIVITY_TYPES,
+  SPORT_RECREATION_TYPES,
   SPORTS_TYPES,
   WEEKDAYS,
   createEmptyWeeklySchedule,
@@ -185,23 +187,43 @@ function renderSportsModal(uiState) {
   const draft = uiState.sportDraft || {};
   const todayStr = toLocalDateString();
   const type = draft.activity_type || 'training';
-  const isSchoolKind = SCHOOL_ACTIVITY_TYPE_IDS.has(type);
+  const modalScope = uiState.sportModalScope || (SCHOOL_ACTIVITY_TYPE_IDS.has(type) ? 'school' : 'sport');
+  const isSchoolKind = modalScope === 'school';
+  const typeOptions = isSchoolKind
+    ? Object.values(SCHOOL_ACTIVITY_TYPES)
+    : Object.values(SPORT_RECREATION_TYPES);
 
   return `
     <div class="modal-backdrop" id="sport-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="sport-modal-title">
       <div class="modal-card">
         <div class="card-header">
-          <h2 id="sport-modal-title" class="card-title">${draft.id ? 'Modificar actividad' : isSchoolKind ? 'Nueva actividad escolar o de estudio' : 'Nueva actividad deportiva o escolar'}</h2>
+          <h2 id="sport-modal-title" class="card-title">${
+            draft.id
+              ? isSchoolKind
+                ? 'Modificar actividad escolar'
+                : 'Modificar deporte o recreación'
+              : isSchoolKind
+              ? 'Nueva actividad escolar'
+              : 'Deporte o actividad recreativa'
+          }</h2>
           <button type="button" class="icon-btn" id="btn-close-sport-modal" aria-label="Cerrar">✕</button>
         </div>
+
+        <p class="card-muted" style="margin:0;">
+          ${
+            isSchoolKind
+              ? 'Registra trabajos (ej. artes, maquetas), lectura de libros, estudio o reuniones de apoderados con comentarios y sugerencias.'
+              : 'Registra entrenamientos de fútbol u otro deporte, partidos o actividades recreativas.'
+          }
+        </p>
 
         <form id="form-sport-activity" class="form-stack">
           <input type="hidden" name="id" value="${escapeHtml(draft.id || '')}" />
 
           <div class="field">
-            <label class="field-label" for="sport-type">Tipo de actividad</label>
+            <label class="field-label" for="sport-type">${isSchoolKind ? 'Tipo de actividad escolar' : 'Tipo de actividad deportiva o recreativa'}</label>
             <select class="field-input" id="sport-type" name="activityType">
-              ${Object.values(SPORTS_TYPES)
+              ${typeOptions
                 .map(
                   (t) => `<option value="${t.id}" ${type === t.id ? 'selected' : ''}>${escapeHtml(t.label)}</option>`
                 )
@@ -211,17 +233,21 @@ function renderSportsModal(uiState) {
 
           <div class="field">
             <label class="field-label" for="sport-title">Título</label>
-            <input class="field-input" id="sport-title" name="title" type="text" value="${escapeHtml(draft.title || '')}" placeholder="Ej. Reunión de apoderados / Trabajo de historia / Entrenamiento" required />
+            <input class="field-input" id="sport-title" name="title" type="text" value="${escapeHtml(draft.title || '')}" placeholder="${
+              isSchoolKind
+                ? 'Ej. Trabajo de Artes / Leer libro / Reunión de apoderados'
+                : 'Ej. Entrenamiento escuela de fútbol / Partido / Paseo deportivo'
+            }" required />
           </div>
 
           <label class="checkbox-row">
             <input type="checkbox" id="sport-is-recurring" name="isRecurring" ${draft.is_recurring ? 'checked' : ''} />
-            <span>Actividad o entrenamiento recurrente semanal</span>
+            <span>${isSchoolKind ? 'Se repite todas las semanas (ej. taller o estudio fijo)' : 'Entrenamiento o actividad recurrente semanal'}</span>
           </label>
 
           <div class="grid-2">
             <div class="field">
-              <label class="field-label" for="sport-date">${draft.id && draft.is_recurring ? 'Vigente desde' : 'Fecha (o inicio si es recurrente)'}</label>
+              <label class="field-label" for="sport-date">${draft.id && draft.is_recurring ? 'Vigente desde' : isSchoolKind ? 'Fecha / entrega' : 'Fecha (o inicio si es recurrente)'}</label>
               <input class="field-input" id="sport-date" name="activityDate" type="date" value="${escapeHtml(draft.id && draft.is_recurring ? todayStr : draft.activity_date || todayStr)}" required />
             </div>
             <div class="field ${draft.is_recurring ? '' : 'sr-only'}" id="sport-weekday-wrap">
@@ -237,32 +263,40 @@ function renderSportsModal(uiState) {
           <div class="grid-2">
             <div class="field">
               <label class="field-label" for="sport-start">Hora inicio</label>
-              <input class="field-input" id="sport-start" name="startTime" type="time" value="${escapeHtml(draft.start_time || '17:30')}" required />
+              <input class="field-input" id="sport-start" name="startTime" type="time" value="${escapeHtml(draft.start_time || (isSchoolKind ? '16:00' : '17:30'))}" required />
             </div>
             <div class="field">
               <label class="field-label" for="sport-end">Hora término</label>
-              <input class="field-input" id="sport-end" name="endTime" type="time" value="${escapeHtml(draft.end_time || '19:00')}" required />
+              <input class="field-input" id="sport-end" name="endTime" type="time" value="${escapeHtml(draft.end_time || (isSchoolKind ? '17:00' : '19:00'))}" required />
             </div>
           </div>
 
           <div class="grid-2">
             <div class="field">
-              <label class="field-label" for="sport-location">Ubicación / Sala / Cancha</label>
-              <input class="field-input" id="sport-location" name="location" type="text" value="${escapeHtml(draft.location || '')}" placeholder="Ej. Colegio / Cancha Municipal / Casa" />
+              <label class="field-label" for="sport-location">${isSchoolKind ? 'Lugar o sala (opcional)' : 'Cancha / Ubicación'}</label>
+              <input class="field-input" id="sport-location" name="location" type="text" value="${escapeHtml(draft.location || '')}" placeholder="${
+                isSchoolKind ? 'Ej. En casa / Colegio / Videollamada' : 'Ej. Cancha Municipal / Parque'
+              }" />
             </div>
             <div class="field">
-              <label class="field-label" for="sport-team">Curso, asignatura o categoría (opcional)</label>
-              <input class="field-input" id="sport-team" name="teamCategory" type="text" value="${escapeHtml(draft.team_category || '')}" placeholder="Ej. 4° Básico / Sub-10" />
+              <label class="field-label" for="sport-team">${isSchoolKind ? 'Asignatura o curso (opcional)' : 'Deporte, equipo o categoría (opcional)'}</label>
+              <input class="field-input" id="sport-team" name="teamCategory" type="text" value="${escapeHtml(draft.team_category || '')}" placeholder="${
+                isSchoolKind ? 'Ej. Artes / Lenguaje / 4° Básico' : 'Ej. Fútbol Sub-10 / Recreación'
+              }" />
             </div>
           </div>
 
           <div class="field">
-            <label class="field-label" for="sport-notes">Observaciones</label>
-            <input class="field-input" id="sport-notes" name="notes" type="text" value="${escapeHtml(draft.notes || '')}" placeholder="Ej. Llevar materiales, guía de estudio o canilleras" />
+            <label class="field-label" for="sport-notes">${isSchoolKind ? 'Comentarios y sugerencias' : 'Observaciones o implementos'}</label>
+            <textarea class="field-input" id="sport-notes" name="notes" rows="${isSchoolKind ? 3 : 2}" placeholder="${
+              isSchoolKind
+                ? 'Ej. Traer cartulina y témpera, Sami debe leer páginas 12 a 25 del libro, reforzar repaso...'
+                : 'Ej. Llevar canilleras, hidratación o bloqueador'
+            }">${escapeHtml(draft.notes || '')}</textarea>
           </div>
 
           <button type="submit" class="btn btn-primary btn-block" ${uiState.busy ? 'disabled' : ''}>
-            ${uiState.busy ? 'Guardando…' : 'Guardar actividad'}
+            ${uiState.busy ? 'Guardando…' : isSchoolKind ? 'Guardar actividad escolar' : 'Guardar actividad deportiva / recreativa'}
           </button>
         </form>
       </div>
@@ -387,26 +421,22 @@ export function renderActivitiesView(state, uiState = {}) {
         </p>
       </div>
 
-      <div class="grid-2">
+      <div class="grid-3">
         <button type="button" id="btn-new-school-activity" class="btn btn-primary btn-block">
           ${iconSvg('school', 20)}
-          <span>Trabajo escolar / Reunión / Estudio</span>
+          <span>Actividad escolar</span>
+        </button>
+        <button type="button" id="btn-new-sport-activity" class="btn btn-secondary btn-block">
+          ${iconSvg('soccer', 20)}
+          <span>Deporte y recreación</span>
         </button>
         <button type="button" id="btn-new-pickup" class="btn btn-soft btn-block">
           ${iconSvg('clock', 20)}
           <span>Registrar retiro</span>
         </button>
-        <button type="button" id="btn-new-training" class="btn btn-secondary btn-block">
-          ${iconSvg('soccer', 20)}
-          <span>Nuevo entrenamiento</span>
-        </button>
-        <button type="button" id="btn-new-match" class="btn btn-outline btn-block">
-          ${iconSvg('trophy', 20)}
-          <span>Nuevo partido</span>
-        </button>
       </div>
       <div>
-        <button type="button" id="btn-config-school" class="btn btn-soft btn-sm">
+        <button type="button" id="btn-config-school" class="btn btn-outline btn-sm">
           ${iconSvg('school', 18)}
           <span>Configurar establecimiento y horarios base</span>
         </button>
@@ -547,10 +577,10 @@ export function renderActivitiesView(state, uiState = {}) {
             `
         }
 
-        <h3 class="card-title" style="font-size:0.98rem;">Trabajos escolares, reuniones de apoderados y estudio (${activeSchoolItems.length})</h3>
+        <h3 class="card-title" style="font-size:0.98rem;">Trabajos escolares, lectura, estudio y reuniones (${activeSchoolItems.length})</h3>
         ${
           activeSchoolItems.length === 0
-            ? `<p class="card-muted">Sin trabajos escolares, reuniones ni bloques de estudio registrados todavía.</p>`
+            ? `<p class="card-muted">Sin trabajos escolares, lecturas ni reuniones registradas todavía.</p>`
             : `
               <div class="shift-list">
                 ${activeSchoolItems
@@ -559,6 +589,10 @@ export function renderActivitiesView(state, uiState = {}) {
                     const wdLabel = act.is_recurring
                       ? WEEKDAYS.find((w) => w.weekday === Number(act.recurrence_weekday))?.label || ''
                       : '';
+                    const authorName =
+                      state.visits?.actorNames?.[act.created_by] ||
+                      (state.householdAccess?.members || []).find((m) => m.user_id === act.created_by)?.displayName ||
+                      '';
                     return `
                       <div class="shift-row" data-school-activity-row="${escapeHtml(act.id)}">
                         <div class="shift-row-main">
@@ -567,6 +601,7 @@ export function renderActivitiesView(state, uiState = {}) {
                             ${act.is_recurring ? `Todos los ${escapeHtml(wdLabel)}` : escapeHtml(formatDateShort(act.activity_date))} · ${escapeHtml(act.start_time)}–${escapeHtml(act.end_time)}
                             ${act.location ? ` · ${escapeHtml(act.location)}` : ''}
                             ${act.team_category ? ` · ${escapeHtml(act.team_category)}` : ''}
+                            ${authorName ? ` · Por ${escapeHtml(authorName)}` : ''}
                           </span>
                           ${act.notes ? `<span class="field-hint">${escapeHtml(act.notes)}</span>` : ''}
                         </div>

@@ -243,6 +243,7 @@ let activitiesUiState = {
   pickupModalOpen: false,
   pickupDraft: null,
   sportModalOpen: false,
+  sportModalScope: null,
   sportDraft: null,
   exceptionContext: null,
 };
@@ -2756,30 +2757,23 @@ function bindActivitiesEvents() {
     });
   });
 
-  // Colegio, trabajos, estudio y fútbol
+  // Colegio, trabajos, estudio y fútbol / recreación
   document.getElementById('btn-new-school-activity')?.addEventListener('click', () => {
     activitiesUiState = {
       ...activitiesUiState,
       sportModalOpen: true,
+      sportModalScope: 'school',
       sportDraft: { activity_type: 'school_work', is_recurring: false },
     };
     render(getState());
   });
 
-  document.getElementById('btn-new-training')?.addEventListener('click', () => {
+  document.getElementById('btn-new-sport-activity')?.addEventListener('click', () => {
     activitiesUiState = {
       ...activitiesUiState,
       sportModalOpen: true,
-      sportDraft: { activity_type: 'training', is_recurring: true },
-    };
-    render(getState());
-  });
-
-  document.getElementById('btn-new-match')?.addEventListener('click', () => {
-    activitiesUiState = {
-      ...activitiesUiState,
-      sportModalOpen: true,
-      sportDraft: { activity_type: 'match', is_recurring: false },
+      sportModalScope: 'sport',
+      sportDraft: { activity_type: 'training', is_recurring: false },
     };
     render(getState());
   });
@@ -2789,19 +2783,25 @@ function bindActivitiesEvents() {
       const id = btn.getAttribute('data-edit-sport');
       const act = (getState().activities?.sportsActivities || []).find((a) => a.id === id);
       if (!act) return;
-      activitiesUiState = { ...activitiesUiState, sportModalOpen: true, sportDraft: act };
+      const isSchool = ['school_work', 'parent_meeting', 'study', 'school_event'].includes(act.activity_type);
+      activitiesUiState = {
+        ...activitiesUiState,
+        sportModalOpen: true,
+        sportModalScope: isSchool ? 'school' : 'sport',
+        sportDraft: act,
+      };
       render(getState());
     });
   });
 
   document.getElementById('btn-close-sport-modal')?.addEventListener('click', () => {
-    activitiesUiState = { ...activitiesUiState, sportModalOpen: false, sportDraft: null };
+    activitiesUiState = { ...activitiesUiState, sportModalOpen: false, sportModalScope: null, sportDraft: null };
     render(getState());
   });
 
   document.getElementById('sport-modal-backdrop')?.addEventListener('click', (e) => {
     if (e.target.id === 'sport-modal-backdrop') {
-      activitiesUiState = { ...activitiesUiState, sportModalOpen: false, sportDraft: null };
+      activitiesUiState = { ...activitiesUiState, sportModalOpen: false, sportModalScope: null, sportDraft: null };
       render(getState());
     }
   });
@@ -2847,7 +2847,7 @@ function bindActivitiesEvents() {
         recurrenceWeekday: isRecurring ? Number(form.get('recurrenceWeekday')) : null,
         effectiveFrom: actDate,
       });
-      activitiesUiState = { ...activitiesUiState, busy: false, sportModalOpen: false, sportDraft: null };
+      activitiesUiState = { ...activitiesUiState, busy: false, sportModalOpen: false, sportModalScope: null, sportDraft: null };
       await refreshActivitiesState();
       showToast('Actividad guardada y sincronizada.');
       samiController.triggerContextualEvent('sports_registered', { verified: true, isBusyOrModalOpen: false });
