@@ -11,6 +11,12 @@ import {
 } from './shifts.js';
 import { expandActivitiesForDates } from './activities.js';
 import {
+  formatVisitDateRange,
+  formatVisitTimeWindow,
+  getVisitDates,
+  resolveVisitEndDate,
+} from './visits.js';
+import {
   normalizeAvailabilitySummaryToCalendarEvents,
   normalizeSharedCalendarShiftsToEvents,
 } from './household.js';
@@ -165,8 +171,8 @@ export function buildShiftCalendarEvent(dateStr, cycle, exceptionsMap, correctio
   };
 }
 
-export function normalizeVisitToCalendarEvent(visit) {
-  if (!visit?.visit_date) return null;
+export function normalizeVisitToCalendarEvents(visit) {
+  if (!visit?.visit_date) return [];
   const rawStatus = String(visit.status || 'proposed').toLowerCase();
   const statusMeta = VISIT_STATUS_META[rawStatus] || VISIT_STATUS_META.proposed;
   const visitId = visit.id || `${visit.visit_date}-${visit.start_time || 'all'}`;
@@ -178,41 +184,74 @@ export function normalizeVisitToCalendarEvent(visit) {
       : visit.confirmation_origin === 'digital'
       ? 'Confirmada (digital)'
       : statusMeta.label;
+  const endDate = resolveVisitEndDate(visit);
+  const dates = getVisitDates({ visit_date: visit.visit_date, end_date: endDate });
+  const isMultiDay = dates.length > 1;
+  const dateRangeLabel = formatVisitDateRange(visit.visit_date, endDate, formatDateShort);
 
-  return {
-    id: `visit:${visitId}`,
-    source: 'visits',
-    group: 'familiar',
-    filterCategory: 'visits',
-    date: visit.visit_date,
-    title:
-      visit.title ||
-      (statusMeta.isConfirmed ? 'Visita con Samuel' : `Visita (${statusMeta.label})`),
-    shortLabel: statusMeta.isConfirmed ? 'Visita' : statusMeta.label,
-    startTime: visit.start_time || '',
-    endTime: visit.end_time || '',
-    timeText:
+  return dates.map((d, idx) => {
+    const isFirst = idx === 0;
+    const isLast = idx === dates.length - 1;
+    let timeText =
       visit.start_time && visit.end_time
         ? `${visit.start_time}–${visit.end_time}`
-        : visit.start_time || 'Horario por definir',
-    crossesMidnight:
-      Boolean(visit.start_time && visit.end_time && visit.end_time < visit.start_time),
-    colorClass: statusMeta.badgeClass,
-    icon: statusMeta.isConfirmed ? 'check' : 'visits',
-    hasException: false,
-    meta: {
-      visitId: visit.id || null,
-      status: statusMeta.id,
-      statusLabel: originLabel,
-      isConfirmed: statusMeta.isConfirmed,
-      confirmationOrigin: visit.confirmation_origin || null,
-      pickupLocation: pickupPlace,
-      dropoffLocation: dropoffPlace,
-      pickupBy: visit.pickup_by || '',
-      dropoffBy: visit.dropoff_by || '',
-      notes: visit.notes || '',
-    },
-  };
+        : visit.start_time || 'Horario por definir';
+    let title = visit.title || (statusMeta.isConfirmed ? 'Visita con Samuel' : `Visita (${statusMeta.label})`);
+    let shortLabel = statusMeta.isConfirmed ? 'Visita' : statusMeta.label;
+
+    if (isMultiDay) {
+      if (isFirst) {
+        timeText = `Retiro ${visit.start_time || ''} · ${dateRangeLabel}`.trim();
+        title = statusMeta.isConfirmed ? 'Visita · Retiro' : `Visita (${statusMeta.label}) · Retiro`;
+        shortLabel = statusMeta.isConfirmed ? 'Retiro' : `${statusMeta.label}`;
+      } else if (isLast) {
+        timeText = `Entrega ${visit.end_time || ''} · ${dateRangeLabel}`.trim();
+        title = statusMeta.isConfirmed ? 'Visita · Entrega' : `Visita (${statusMeta.label}) · Entrega`;
+        shortLabel = statusMeta.isConfirmed ? 'Entrega' : `${statusMeta.label}`;
+      } else {
+        timeText = `En curso · ${dateRangeLabel}`;
+        title = statusMeta.isConfirmed ? 'Visita con Samuel' : `Visita (${statusMeta.label})`;
+        shortLabel = statusMeta.isConfirmed ? 'Visita' : `${statusMeta.label}`;
+      }
+    }
+
+    return {
+      id: isFirst ? `visit:${visitId}` : `visit:${visitId}:${d}`,
+      source: 'visits',
+      group: 'familiar',
+      filterCategory: 'visits',
+      date: d,
+      title,
+      shortLabel,
+      startTime: isFirst ? visit.start_time || '' : '00:00',
+      endTime: isLast ? visit.end_time || '' : '23:59',
+      timeText,
+      crossesMidnight:
+        !isMultiDay && Boolean(visit.start_time && visit.end_time && visit.end_time < visit.start_time),
+      colorClass: statusMeta.badgeClass,
+      icon: statusMeta.isConfirmed ? 'check' : 'visits',
+      hasException: false,
+      meta: {
+        visitId: visit.id || null,
+        status: statusMeta.id,
+        statusLabel: originLabel,
+        isConfirmed: statusMeta.isConfirmed,
+        confirmationOrigin: visit.confirmation_origin || null,
+        isMultiDay,
+        dateRangeLabel,
+        fullTimeWindow: formatVisitTimeWindow(visit.start_time, visit.end_time, visit.visit_date, endDate),
+        pickupLocation: pickupPlace,
+        dropoffLocation: dropoffPlace,
+        pickupBy: visit.pickup_by || '',
+        dropoffBy: visit.dropoff_by || '',
+        notes: visit.notes || '',
+      },
+    };
+  });
+}
+
+export function normalizeVisitToCalendarEvent(visit) {
+  return normalizeVisitToCalendarEvents(visit)[0] || null;
 }
 
 export function normalizeActivityToCalendarEvent(activity) {
@@ -322,8 +361,9 @@ export function getCalendarEventsForDates(
     const status = String(v?.status || '').toLowerCase();
     // Rejected and cancelled visits must not show as active calendar visits
     if (status === 'rejected' || status === 'cancelled') continue;
-    const ev = normalizeVisitToCalendarEvent(v);
-    if (ev && dateSet.has(ev.date)) all.push(ev);
+    for (const ev of normalizeVisitToCalendarEvents(v)) {
+      if (dateSet.has(ev.date)) all.push(ev);
+    }
   }
 
   const expandedActivities = expandActivitiesForDates({

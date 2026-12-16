@@ -7,7 +7,12 @@ import {
   parseDateParts,
   toLocalDateString,
 } from './shifts.js';
-import { formatVisitTimeWindow, getConfirmationOriginBadge } from './visits.js';
+import {
+  formatVisitDateRange,
+  formatVisitTimeWindow,
+  getConfirmationOriginBadge,
+  resolveVisitEndDate,
+} from './visits.js';
 
 export const EXPORT_PERIODS = [
   { id: 'week', label: 'Semana actual' },
@@ -342,7 +347,7 @@ export function buildConfirmedVisitsWhatsAppSummary(
   { actorNames = {}, appUrl = '', todayStr = toLocalDateString() } = {}
 ) {
   const confirmed = [...(visits || [])]
-    .filter((v) => v?.status === 'confirmed' && v?.visit_date >= todayStr)
+    .filter((v) => v?.status === 'confirmed' && resolveVisitEndDate(v) >= todayStr)
     .sort((a, b) => {
       if (a.visit_date !== b.visit_date) return a.visit_date.localeCompare(b.visit_date);
       return String(a.start_time || '').localeCompare(String(b.start_time || ''));
@@ -365,8 +370,9 @@ export function buildConfirmedVisitsWhatsAppSummary(
 
   for (const v of confirmed.slice(0, 10)) {
     const origin = getConfirmationOriginBadge(v, actorNames);
+    const endDate = resolveVisitEndDate(v);
     lines.push('');
-    lines.push(`• *${formatDateLong(v.visit_date)}* · ${formatVisitTimeWindow(v.start_time, v.end_time)}`);
+    lines.push(`• *${formatVisitDateRange(v.visit_date, endDate, formatDateLong)}* · ${formatVisitTimeWindow(v.start_time, v.end_time, v.visit_date, endDate)}`);
     lines.push(`  Retiro: ${v.pickup_place} (${v.pickup_by})`);
     lines.push(`  Entrega: ${v.dropoff_place} (${v.dropoff_by})`);
     if (origin) lines.push(`  Estado: ${origin.label}`);

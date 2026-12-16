@@ -107,12 +107,33 @@ export async function getVisitsWorkspaceData(session, { householdId = null, ...o
   };
 }
 
+async function visitsRestWriteWithEndDateFallback(
+  path,
+  { method = 'POST', body = null, headers = {}, session, config = null, fetchImpl = fetch, isMultiDay = false }
+) {
+  try {
+    return await visitsRestRequest(path, { method, body, headers, session, config, fetchImpl });
+  } catch (err) {
+    const msg = String(err?.message || '');
+    if (msg.includes('end_date') && (msg.includes('schema cache') || msg.includes('does not exist') || err.status === 400)) {
+      if (isMultiDay) {
+        throw new Error('Para guardar visitas de varios días ejecuta primero el script 017_visit_multi_day_range.sql en Supabase.');
+      }
+      const { end_date: _ignored, ...fallbackBody } = body || {};
+      return visitsRestRequest(path, { method, body: fallbackBody, headers, session, config, fetchImpl });
+    }
+    throw err;
+  }
+}
+
 async function insertVisitVersion(session, payload, options = {}) {
-  const rows = await visitsRestRequest('/visit_versions', {
+  const isMultiDay = Boolean(payload?.end_date && payload?.visit_date && payload.end_date > payload.visit_date);
+  const rows = await visitsRestWriteWithEndDateFallback('/visit_versions', {
     method: 'POST',
     body: payload,
     headers: { Prefer: 'return=representation' },
     session,
+    isMultiDay,
     ...options,
   });
   return Array.isArray(rows) ? rows[0] || payload : payload;
@@ -141,8 +162,9 @@ export async function createVisitProposal(
 
   const clean = validateVisitInput(input);
   const initialStatus = asDraft ? 'draft' : 'proposed';
+  const isMultiDay = clean.endDate > clean.visitDate;
 
-  const createdRows = await visitsRestRequest('/visits', {
+  const createdRows = await visitsRestWriteWithEndDateFallback('/visits', {
     method: 'POST',
     body: {
       household_id: householdId,
@@ -150,6 +172,7 @@ export async function createVisitProposal(
       status: initialStatus,
       current_version_number: 1,
       visit_date: clean.visitDate,
+      end_date: clean.endDate,
       start_time: clean.startTime,
       end_time: clean.endTime,
       pickup_place: clean.pickupPlace,
@@ -160,6 +183,7 @@ export async function createVisitProposal(
     },
     headers: { Prefer: 'return=representation' },
     session,
+    isMultiDay,
     ...options,
   });
 
@@ -173,6 +197,7 @@ export async function createVisitProposal(
       version_number: 1,
       proposed_by: userId,
       visit_date: clean.visitDate,
+      end_date: clean.endDate,
       start_time: clean.startTime,
       end_time: clean.endTime,
       pickup_place: clean.pickupPlace,
@@ -328,8 +353,9 @@ export async function registerExternalAgreement(
     const clean = validateVisitInput({ ...input, notes: notes || input?.notes || '' });
     const memberSubmission = effectiveIsOwner === false;
     const initialStatus = memberSubmission ? 'proposed' : 'confirmed';
+    const isMultiDay = clean.endDate > clean.visitDate;
 
-    const createdRows = await visitsRestRequest('/visits', {
+    const createdRows = await visitsRestWriteWithEndDateFallback('/visits', {
       method: 'POST',
       body: {
         household_id: householdId,
@@ -345,6 +371,7 @@ export async function registerExternalAgreement(
         responded_at: memberSubmission ? null : nowIso,
         current_version_number: 1,
         visit_date: clean.visitDate,
+        end_date: clean.endDate,
         start_time: clean.startTime,
         end_time: clean.endTime,
         pickup_place: clean.pickupPlace,
@@ -355,6 +382,7 @@ export async function registerExternalAgreement(
       },
       headers: { Prefer: 'return=representation' },
       session,
+      isMultiDay,
       ...options,
     });
     targetVisit = Array.isArray(createdRows) ? createdRows[0] : createdRows;
@@ -367,6 +395,7 @@ export async function registerExternalAgreement(
         version_number: 1,
         proposed_by: userId,
         visit_date: clean.visitDate,
+        end_date: clean.endDate,
         start_time: clean.startTime,
         end_time: clean.endTime,
         pickup_place: clean.pickupPlace,
@@ -496,6 +525,7 @@ export async function requestVisitChange(
   const nextVersion = Number(visit.current_version_number || 1) + 1;
   const wasConfirmed = visit.status === 'confirmed';
   const nowIso = new Date().toISOString();
+  const isMultiDay = clean.endDate > clean.visitDate;
 
   await insertVisitVersion(
     session,
@@ -505,6 +535,7 @@ export async function requestVisitChange(
       version_number: nextVersion,
       proposed_by: userId,
       visit_date: clean.visitDate,
+      end_date: clean.endDate,
       start_time: clean.startTime,
       end_time: clean.endTime,
       pickup_place: clean.pickupPlace,
@@ -518,7 +549,7 @@ export async function requestVisitChange(
     options
   );
 
-  const rows = await visitsRestRequest(`/visits?id=eq.${encodeURIComponent(visit.id)}`, {
+  const rows = await visitsRestWriteWithEndDateFallback(`/visits?id=eq.${encodeURIComponent(visit.id)}`, {
     method: 'PATCH',
     body: {
       status: 'change_requested',
@@ -532,6 +563,7 @@ export async function requestVisitChange(
       responded_at: nowIso,
       current_version_number: nextVersion,
       visit_date: clean.visitDate,
+      end_date: clean.endDate,
       start_time: clean.startTime,
       end_time: clean.endTime,
       pickup_place: clean.pickupPlace,
@@ -542,6 +574,7 @@ export async function requestVisitChange(
     },
     headers: { Prefer: 'return=representation' },
     session,
+    isMultiDay,
     ...options,
   });
 

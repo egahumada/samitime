@@ -144,6 +144,18 @@ async function main() {
     await pageOwner.click('button[data-submit-kind="send"]');
     await pageOwner.waitForSelector('#visit-form-backdrop', { state: 'detached' });
 
+    // Multi-day visit proposal (e.g., today+6 18:00 to today+8 18:00 using +2 días range)
+    await pageOwner.click('#btn-new-proposal');
+    await pageOwner.fill('#visit-date', addDays(todayStr, 6));
+    await pageOwner.click('[data-visit-days-offset="2"]');
+    await pageOwner.fill('#visit-start', '18:00');
+    await pageOwner.fill('#visit-end', '18:00');
+    await pageOwner.waitForFunction(() =>
+      (document.getElementById('visit-duration-preview')?.innerText || '').includes('2 días')
+    );
+    await pageOwner.click('button[data-submit-kind="send"]');
+    await pageOwner.waitForSelector('#visit-form-backdrop', { state: 'detached' });
+
     await pageOwner.click('.sidebar-rail [data-nav="configuracion"]');
     // Keep full_calendar (default for shared families) & invite generic member
     assert.equal(await pageOwner.inputValue('#select-shift-sharing'), 'full_calendar');

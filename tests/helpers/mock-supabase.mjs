@@ -666,17 +666,19 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
             return;
           }
           const isOwner = isHouseholdOwner(target.household_id, uid);
-          if (!isOwner) {
-            if (
-              (body.visit_date && body.visit_date !== target.visit_date) ||
+          const isMemberChangedCond =
+            !isOwner &&
+            ((body.visit_date && body.visit_date !== target.visit_date) ||
+              (body.end_date && (body.end_date || target.visit_date) !== (target.end_date || target.visit_date)) ||
               (body.start_time && body.start_time !== target.start_time) ||
               (body.end_time && body.end_time !== target.end_time) ||
               (body.pickup_place && body.pickup_place !== target.pickup_place) ||
               (body.dropoff_place && body.dropoff_place !== target.dropoff_place) ||
               (body.pickup_by && body.pickup_by !== target.pickup_by) ||
               (body.dropoff_by && body.dropoff_by !== target.dropoff_by) ||
-              (body.current_version_number && body.current_version_number !== target.current_version_number)
-            ) {
+              (body.current_version_number && body.current_version_number !== target.current_version_number));
+          if (!isOwner) {
+            if (isMemberChangedCond) {
               sendJson(res, 403, {
                 message: 'Los miembros no pueden modificar fechas, horarios ni condiciones de una propuesta del propietario.',
               });
@@ -696,6 +698,7 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
           if (target.status === 'confirmed' && body.status === 'confirmed') {
             if (
               (body.visit_date && body.visit_date !== target.visit_date) ||
+              (body.end_date && (body.end_date || target.visit_date) !== (target.end_date || target.visit_date)) ||
               (body.start_time && body.start_time !== target.start_time) ||
               (body.end_time && body.end_time !== target.end_time)
             ) {

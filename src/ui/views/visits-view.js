@@ -8,9 +8,11 @@ import {
   calculateVisitDuration,
   canUserDigitallyAccept,
   detectExternalAgreementConflicts,
+  formatVisitDateRange,
   formatVisitTimeWindow,
   getConfirmationOriginBadge,
   partitionVisitsForDashboard,
+  resolveVisitEndDate,
   splitPersonForForm,
   splitPlaceForForm,
 } from '../../domain/visits.js';
@@ -29,9 +31,9 @@ function renderStatusPill(status) {
   return `<span class="ev-pill ${meta.pillClass}">${escapeHtml(meta.label)}</span>`;
 }
 
-function renderDurationPreview(startTime, endTime) {
+function renderDurationPreview(startTime, endTime, visitDate = '', endDate = '') {
   try {
-    const dur = calculateVisitDuration(startTime, endTime);
+    const dur = calculateVisitDuration(startTime, endTime, visitDate, endDate);
     return `Duración estimada: ${dur.formatted}`;
   } catch (err) {
     return err.message;
@@ -45,6 +47,7 @@ function renderVisitFormModal(uiState, state = {}) {
   const todayStr = toLocalDateString();
 
   const visitDate = base.visitDate || todayStr;
+  const endDate = base.endDate && base.endDate >= visitDate ? base.endDate : visitDate;
   const startTime = base.startTime || '10:00';
   const endTime = base.endTime || '19:00';
 
@@ -57,6 +60,7 @@ function renderVisitFormModal(uiState, state = {}) {
     mode === 'external'
       ? detectExternalAgreementConflicts({
           visitDate,
+          endDate,
           startTime,
           endTime,
           existingVisits: state.visits?.items || [],
@@ -82,7 +86,7 @@ function renderVisitFormModal(uiState, state = {}) {
       <div class="modal-card">
         <div class="card-header">
           <div>
-            <span class="page-eyebrow">${mode === 'external' ? 'Acuerdo externo confirmado · Ambos roles' : 'Propuesta interna del propietario'}</span>
+            <span class="page-eyebrow">${mode === 'external' ? 'Acuerdo externo · Ambos roles' : 'Propuesta interna del propietario'}</span>
             <h2 id="visit-form-title" class="card-title" style="margin-top:6px;">${escapeHtml(title)}</h2>
           </div>
           <button type="button" class="icon-btn" id="btn-close-visit-form" aria-label="Cerrar formulario">✕</button>
@@ -92,9 +96,22 @@ function renderVisitFormModal(uiState, state = {}) {
           <input type="hidden" name="formMode" value="${escapeHtml(mode)}" />
           <input type="hidden" name="existingVisitId" value="${escapeHtml(base.existingVisitId || '')}" />
 
-          <div class="field">
-            <label class="field-label" for="visit-date">Fecha de la visita</label>
-            <input class="field-input" id="visit-date" name="visitDate" type="date" value="${escapeHtml(visitDate)}" required />
+          <div class="grid-2">
+            <div class="field">
+              <label class="field-label" for="visit-date">Fecha de retiro (inicio)</label>
+              <input class="field-input" id="visit-date" name="visitDate" type="date" value="${escapeHtml(visitDate)}" required />
+            </div>
+            <div class="field">
+              <label class="field-label" for="visit-end-date">Fecha de entrega (devolución)</label>
+              <input class="field-input" id="visit-end-date" name="endDate" type="date" value="${escapeHtml(endDate)}" min="${escapeHtml(visitDate)}" required />
+            </div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            <span class="field-hint" style="margin:0;">Atajos rápidos:</span>
+            <button type="button" class="cal-filter-chip" data-visit-days-offset="0">Mismo día</button>
+            <button type="button" class="cal-filter-chip" data-visit-days-offset="1">+1 día</button>
+            <button type="button" class="cal-filter-chip" data-visit-days-offset="2">+2 días</button>
+            <button type="button" class="cal-filter-chip" data-visit-days-offset="3">+3 días</button>
           </div>
 
           <div class="grid-2">
@@ -108,7 +125,7 @@ function renderVisitFormModal(uiState, state = {}) {
             </div>
           </div>
           <div class="alert-box status-success" id="visit-duration-preview">
-            ${escapeHtml(renderDurationPreview(startTime, endTime))}
+            ${escapeHtml(renderDurationPreview(startTime, endTime, visitDate, endDate))}
           </div>
 
           <div class="grid-2">
@@ -358,7 +375,8 @@ function renderVisitDetailModal(state, uiState) {
   const userId = state.session?.user?.id || '';
   const isOwner = state.isHouseholdOwner !== false;
 
-  const duration = calculateVisitDuration(visit.start_time, visit.end_time);
+  const visitEndDate = resolveVisitEndDate(visit);
+  const duration = calculateVisitDuration(visit.start_time, visit.end_time, visit.visit_date, visitEndDate);
   const canDigitalAccept = canUserDigitallyAccept(visit, versions, userId);
   const isTerminal = visit.status === 'rejected' || visit.status === 'cancelled';
   const isPending = visit.status === 'proposed' || visit.status === 'change_requested' || visit.status === 'draft';
@@ -375,13 +393,13 @@ function renderVisitDetailModal(state, uiState) {
         </div>
 
         <h2 id="visit-detail-title" class="card-title">
-          Visita · ${escapeHtml(formatDateLong(visit.visit_date))}
+          Visita · ${escapeHtml(formatVisitDateRange(visit.visit_date, visitEndDate, formatDateLong))}
         </h2>
 
         <div class="info-list">
           <div class="info-row">
             <span class="info-key">Horario</span>
-            <span class="info-val">${escapeHtml(formatVisitTimeWindow(visit.start_time, visit.end_time))} (${escapeHtml(duration.durationLabel)})</span>
+            <span class="info-val">${escapeHtml(formatVisitTimeWindow(visit.start_time, visit.end_time, visit.visit_date, visitEndDate))} (${escapeHtml(duration.durationLabel)})</span>
           </div>
           <div class="info-row">
             <span class="info-key">Retiro</span>
@@ -512,17 +530,20 @@ function renderVisitDetailModal(state, uiState) {
             ${[...versions]
               .reverse()
               .map(
-                (ver) => `
+                (ver) => {
+                  const verEnd = resolveVisitEndDate(ver);
+                  return `
                   <div class="info-row">
                     <div>
-                      <span class="info-val">v${ver.version_number} · ${escapeHtml(formatDateShort(ver.visit_date))} (${escapeHtml(formatVisitTimeWindow(ver.start_time, ver.end_time))})</span>
+                      <span class="info-val">v${ver.version_number} · ${escapeHtml(formatVisitDateRange(ver.visit_date, verEnd, formatDateShort))} (${escapeHtml(formatVisitTimeWindow(ver.start_time, ver.end_time, ver.visit_date, verEnd))})</span>
                       <div class="field-hint">
                         ${escapeHtml(ver.pickup_place)} → ${escapeHtml(ver.dropoff_place)} · Por ${escapeHtml(actorNames[ver.proposed_by] || 'Usuario')}
                         ${ver.change_comment ? ` · "${escapeHtml(ver.change_comment)}"` : ''}
                       </div>
                     </div>
                   </div>
-                `
+                `;
+                }
               )
               .join('')}
           </div>
@@ -553,12 +574,14 @@ function renderVisitDetailModal(state, uiState) {
 }
 
 function renderVisitRow(visit, actorNames) {
-  const timeText = formatVisitTimeWindow(visit.start_time, visit.end_time);
+  const endDate = resolveVisitEndDate(visit);
+  const timeText = formatVisitTimeWindow(visit.start_time, visit.end_time, visit.visit_date, endDate);
+  const dateText = formatVisitDateRange(visit.visit_date, endDate, formatDateShort);
   return `
     <div class="shift-row" data-visit-row="${escapeHtml(visit.id)}">
       <div class="shift-row-main">
         <span class="shift-row-date">
-          ${escapeHtml(formatDateShort(visit.visit_date))} · ${escapeHtml(timeText)}
+          ${escapeHtml(dateText)} · ${escapeHtml(timeText)}
         </span>
         <span class="shift-row-time">
           ${escapeHtml(visit.pickup_place)} → ${escapeHtml(visit.dropoff_place)}
@@ -590,8 +613,9 @@ export function renderVisitsView(state, uiState = {}) {
   const historyFilter = uiState.historyFilter || 'all';
 
   const filteredHistory = dashboard.history.filter((v) => {
-    if (historyFilter === 'future') return v.visit_date >= todayStr;
-    if (historyFilter === 'past') return v.visit_date < todayStr;
+    const endDate = resolveVisitEndDate(v);
+    if (historyFilter === 'future') return endDate >= todayStr;
+    if (historyFilter === 'past') return endDate < todayStr;
     return true;
   });
 
@@ -649,8 +673,13 @@ export function renderVisitsView(state, uiState = {}) {
           dashboard.nextConfirmed
             ? `
               <p class="card-muted" style="font-size:1.05rem;font-weight:700;">
-                ${escapeHtml(formatDateLong(dashboard.nextConfirmed.visit_date))} · ${escapeHtml(
-                  formatVisitTimeWindow(dashboard.nextConfirmed.start_time, dashboard.nextConfirmed.end_time)
+                ${escapeHtml(formatVisitDateRange(dashboard.nextConfirmed.visit_date, resolveVisitEndDate(dashboard.nextConfirmed), formatDateLong))} · ${escapeHtml(
+                  formatVisitTimeWindow(
+                    dashboard.nextConfirmed.start_time,
+                    dashboard.nextConfirmed.end_time,
+                    dashboard.nextConfirmed.visit_date,
+                    resolveVisitEndDate(dashboard.nextConfirmed)
+                  )
                 )}
               </p>
               <p class="card-muted">
@@ -720,11 +749,12 @@ export function renderVisitsView(state, uiState = {}) {
                 ${filteredHistory
                   .map((v) => {
                     const origin = getConfirmationOriginBadge(v, actorNames);
+                    const vEnd = resolveVisitEndDate(v);
                     return `
                       <div class="shift-row" data-history-visit="${escapeHtml(v.id)}">
                         <div class="shift-row-main">
                           <span class="shift-row-date">
-                            ${escapeHtml(formatDateShort(v.visit_date))} · ${escapeHtml(formatVisitTimeWindow(v.start_time, v.end_time))}
+                            ${escapeHtml(formatVisitDateRange(v.visit_date, vEnd, formatDateShort))} · ${escapeHtml(formatVisitTimeWindow(v.start_time, v.end_time, v.visit_date, vEnd))}
                           </span>
                           <span class="shift-row-time">
                             ${escapeHtml(v.pickup_place)} → ${escapeHtml(v.dropoff_place)} · Creada por ${escapeHtml(actorNames[v.created_by] || 'Usuario')} (v${v.current_version_number || 1})

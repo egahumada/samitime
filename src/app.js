@@ -2089,13 +2089,22 @@ function bindVisitsEvents() {
   syncCustomVisibility('visit-dropoff-by-preset', 'visit-dropoff-by-custom', 'Otra persona');
 
   const updateDurationPreview = () => {
-    const dateVal = document.getElementById('visit-date')?.value;
+    const dateInput = document.getElementById('visit-date');
+    const endDateInput = document.getElementById('visit-end-date');
+    const dateVal = dateInput?.value || '';
+    if (endDateInput && dateVal) {
+      endDateInput.min = dateVal;
+      if (!endDateInput.value || endDateInput.value < dateVal) {
+        endDateInput.value = dateVal;
+      }
+    }
+    const endDateVal = endDateInput?.value || dateVal;
     const startVal = document.getElementById('visit-start')?.value;
     const endVal = document.getElementById('visit-end')?.value;
     const box = document.getElementById('visit-duration-preview');
     if (box && startVal && endVal) {
       try {
-        const dur = calculateVisitDuration(startVal, endVal);
+        const dur = calculateVisitDuration(startVal, endVal, dateVal, endDateVal);
         box.className = 'alert-box status-success';
         box.textContent = `Duración estimada: ${dur.formatted}`;
       } catch (err) {
@@ -2110,6 +2119,7 @@ function bindVisitsEvents() {
       const existingVisitId = document.querySelector('#form-visit-proposal [name="existingVisitId"]')?.value || null;
       const warnings = detectExternalAgreementConflicts({
         visitDate: dateVal,
+        endDate: endDateVal,
         startTime: startVal,
         endTime: endVal,
         existingVisits: st.visits?.items || [],
@@ -2134,8 +2144,23 @@ function bindVisitsEvents() {
     }
   };
   document.getElementById('visit-date')?.addEventListener('change', updateDurationPreview);
+  document.getElementById('visit-end-date')?.addEventListener('change', updateDurationPreview);
   document.getElementById('visit-start')?.addEventListener('change', updateDurationPreview);
   document.getElementById('visit-end')?.addEventListener('change', updateDurationPreview);
+
+  document.querySelectorAll('[data-visit-days-offset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const offset = Number(btn.getAttribute('data-visit-days-offset') || 0);
+      const startInput = document.getElementById('visit-date');
+      const endInput = document.getElementById('visit-end-date');
+      const baseDate = startInput?.value || toLocalDateString();
+      if (endInput && baseDate) {
+        endInput.min = baseDate;
+        endInput.value = addDays(baseDate, Math.max(0, offset));
+        updateDurationPreview();
+      }
+    });
+  });
 
   document.getElementById('form-visit-proposal')?.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -2157,8 +2182,11 @@ function bindVisitsEvents() {
       ? (visits?.items || []).find((v) => v.id === existingVisitId) || null
       : null;
 
+    const visitDateStr = String(form.get('visitDate') || '');
+    const endDateStr = String(form.get('endDate') || visitDateStr);
     const input = {
-      visitDate: String(form.get('visitDate') || ''),
+      visitDate: visitDateStr,
+      endDate: endDateStr,
       startTime: String(form.get('startTime') || ''),
       endTime: String(form.get('endTime') || ''),
       pickupPlace: resolvePlaceValue(form.get('pickupPlacePreset'), form.get('pickupPlaceCustom')),
@@ -2326,6 +2354,7 @@ function bindVisitsEvents() {
         formDraft: {
           existingVisitId: visit.id,
           visitDate: visit.visit_date,
+          endDate: visit.end_date || visit.visit_date,
           startTime: visit.start_time,
           endTime: visit.end_time,
           pickupPlace: visit.pickup_place,
@@ -2355,6 +2384,7 @@ function bindVisitsEvents() {
         formDraft: {
           existingVisitId: visit.id,
           visitDate: visit.visit_date,
+          endDate: visit.end_date || visit.visit_date,
           startTime: visit.start_time,
           endTime: visit.end_time,
           pickupPlace: visit.pickup_place,

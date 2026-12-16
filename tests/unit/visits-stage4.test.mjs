@@ -72,6 +72,50 @@ test('Visit validation, overnight duration calculation, and WhatsApp share summa
   assert.match(shareText, /20:00–08:00 \(\+1 día\)/);
   assert.match(shareText, /Colegio/);
   assert.match(shareText, /Llevar polera de fútbol/);
+
+  // Multi-day visit (e.g., Friday 18:00 -> Sunday 18:00, 2 days / 3 calendar days)
+  const multiDur = calculateVisitDuration('18:00', '18:00', '2026-12-18', '2026-12-20');
+  assert.equal(multiDur.isMultiDay, true);
+  assert.equal(multiDur.spanDays, 3);
+  assert.equal(multiDur.minutes, 2880);
+  assert.match(multiDur.formatted, /2 días/);
+
+  assert.throws(
+    () =>
+      validateVisitInput({
+        visitDate: '2026-12-20',
+        endDate: '2026-12-18',
+        startTime: '10:00',
+        endTime: '18:00',
+        pickupPlace: 'Casa de la mamá',
+        dropoffPlace: 'Casa de la mamá',
+        pickupBy: 'Papá',
+        dropoffBy: 'Papá',
+      }),
+    /anterior/i
+  );
+
+  const multiCal = getCalendarEventsForDates(['2026-12-18', '2026-12-19', '2026-12-20'], {
+    visits: [
+      {
+        id: 'multi-1',
+        visit_date: '2026-12-18',
+        end_date: '2026-12-20',
+        start_time: '18:00',
+        end_time: '18:00',
+        status: 'confirmed',
+        confirmation_origin: 'digital',
+        pickup_place: 'Colegio',
+        dropoff_place: 'Casa de la mamá',
+      },
+    ],
+  });
+  assert.equal(multiCal.byDate.get('2026-12-18').length, 1);
+  assert.equal(multiCal.byDate.get('2026-12-19').length, 1);
+  assert.equal(multiCal.byDate.get('2026-12-20').length, 1);
+  assert.match(multiCal.byDate.get('2026-12-18')[0].timeText, /Retiro 18:00/);
+  assert.match(multiCal.byDate.get('2026-12-19')[0].timeText, /En curso/);
+  assert.match(multiCal.byDate.get('2026-12-20')[0].timeText, /Entrega 18:00/);
 });
 
 test('Individual mode & Shared mode visit flows, versions, history, external vs digital, and RLS', async () => {

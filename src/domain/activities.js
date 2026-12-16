@@ -5,7 +5,7 @@ import {
   toLocalDateString,
   validateTimePair,
 } from './shifts.js';
-import { VISIT_STATUS_META } from './visits.js';
+import { VISIT_STATUS_META, getVisitDates, resolveVisitEndDate } from './visits.js';
 
 export const WEEKDAYS = [
   { weekday: 1, label: 'Lunes', short: 'Lun' },
@@ -139,8 +139,15 @@ export function expandActivitiesForDates({
   const confirmedByDate = new Map();
   for (const v of visits || []) {
     if (v?.status === 'confirmed' && v?.visit_date) {
-      if (!confirmedByDate.has(v.visit_date)) confirmedByDate.set(v.visit_date, []);
-      confirmedByDate.get(v.visit_date).push(v);
+      const vEnd = resolveVisitEndDate(v);
+      for (const d of getVisitDates(v)) {
+        if (!confirmedByDate.has(d)) confirmedByDate.set(d, []);
+        confirmedByDate.get(d).push({
+          ...v,
+          start_time: d === v.visit_date ? v.start_time : '00:00',
+          end_time: d === vEnd ? v.end_time : '23:59',
+        });
+      }
     }
   }
 

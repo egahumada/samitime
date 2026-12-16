@@ -1,6 +1,6 @@
 import { expandActivitiesForDates } from './activities.js';
 import { addDays, formatDateShort, toLocalDateString } from './shifts.js';
-import { formatVisitTimeWindow } from './visits.js';
+import { formatVisitDateRange, formatVisitTimeWindow, resolveVisitEndDate } from './visits.js';
 
 export const NOTIFICATION_CATEGORIES = [
   {
@@ -108,18 +108,21 @@ export function buildUpcomingNotifications({
   if (prefs.upcoming_visit) {
     for (const v of visits || []) {
       if (v?.status !== 'confirmed') continue;
-      if (v.visit_date !== todayStr && v.visit_date !== tomorrowStr) continue;
+      const endDate = resolveVisitEndDate(v);
+      const hitsToday = v.visit_date <= todayStr && endDate >= todayStr;
+      const hitsTomorrow = v.visit_date <= tomorrowStr && endDate >= tomorrowStr;
+      if (!hitsToday && !hitsTomorrow) continue;
       const dedupeKey = `upcoming_visit:${v.id}:${v.visit_date}`;
       if (existingDedupeKeys.has(dedupeKey)) continue;
 
-      const isToday = v.visit_date === todayStr;
-      const timeWindow = formatVisitTimeWindow(v.start_time, v.end_time);
+      const isToday = hitsToday;
+      const timeWindow = formatVisitTimeWindow(v.start_time, v.end_time, v.visit_date, endDate);
       created.push({
         user_id: userId,
         household_id: v.household_id || householdId,
         category: 'upcoming_visit',
         title: isToday ? 'Visita confirmada hoy' : 'Próxima visita confirmada mañana',
-        body: `${formatDateShort(v.visit_date)} (${timeWindow}) · Retiro: ${v.pickup_place} (${v.pickup_by}).`,
+        body: `${formatVisitDateRange(v.visit_date, endDate, formatDateShort)} (${timeWindow}) · Retiro: ${v.pickup_place} (${v.pickup_by}).`,
         event_date: v.visit_date,
         event_time: timeWindow,
         target_route: 'visitas',

@@ -1,7 +1,10 @@
 import {
+  addDays,
+  diffCalendarDays,
   formatDateLong,
   formatDateShort,
   isOvernightShift,
+  isValidTimeHHMM,
   parseDateParts,
   toLocalDateString,
   validateTimePair,
@@ -77,7 +80,68 @@ export function splitPersonForForm(value = '', fallback = 'Papá') {
   return { preset: 'Otra persona', custom: clean };
 }
 
-export function calculateVisitDuration(startTime, endTime) {
+export function resolveVisitEndDate(visit) {
+  const start = String(visit?.visit_date || visit?.visitDate || '').trim();
+  const rawEnd = String(visit?.end_date || visit?.endDate || '').trim();
+  if (!start) return rawEnd;
+  if (!rawEnd || rawEnd < start) return start;
+  return rawEnd;
+}
+
+export function getVisitDates(visit) {
+  const start = String(visit?.visit_date || visit?.visitDate || '').trim();
+  const end = resolveVisitEndDate({ visit_date: start, end_date: visit?.end_date || visit?.endDate });
+  if (!parseDateParts(start)) return [];
+  const diff = parseDateParts(end) ? Math.max(0, Math.min(60, diffCalendarDays(end, start))) : 0;
+  return Array.from({ length: diff + 1 }, (_, i) => addDays(start, i));
+}
+
+export function formatVisitDateRange(visitDate, endDate = '', formatter = formatDateLong) {
+  if (!visitDate) return '—';
+  const resolvedEnd = resolveVisitEndDate({ visit_date: visitDate, end_date: endDate });
+  if (!resolvedEnd || resolvedEnd === visitDate) {
+    return formatter(visitDate);
+  }
+  return `Del ${formatter(visitDate)} al ${formatter(resolvedEnd)}`;
+}
+
+export function calculateVisitDuration(startTime, endTime, visitDate = '', endDate = '') {
+  const hasMultiDayRange =
+    Boolean(visitDate && endDate && parseDateParts(visitDate) && parseDateParts(endDate) && endDate > visitDate);
+
+  if (hasMultiDayRange) {
+    if (!isValidTimeHHMM(startTime) || !isValidTimeHHMM(endTime)) {
+      throw new Error('Ingresa horas válidas en formato HH:MM.');
+    }
+    const daySpan = diffCalendarDays(endDate, visitDate);
+    if (daySpan < 0) {
+      throw new Error('La fecha de entrega no puede ser anterior a la fecha de retiro.');
+    }
+    const [sh, sm] = startTime.split(':').map(Number);
+    const [eh, em] = endTime.split(':').map(Number);
+    const totalMinutes = daySpan * 1440 + (eh * 60 + em) - (sh * 60 + sm);
+    if (totalMinutes <= 0) {
+      throw new Error('La hora y fecha de entrega debe ser posterior al retiro.');
+    }
+    const days = Math.floor(totalMinutes / 1440);
+    const remMinutes = totalMinutes % 1440;
+    const hours = Math.floor(remMinutes / 60);
+    const mins = remMinutes % 60;
+    const parts = [];
+    if (days > 0) parts.push(`${days} día${days === 1 ? '' : 's'}`);
+    if (hours > 0) parts.push(`${hours} h`);
+    if (mins > 0) parts.push(`${mins} min`);
+    const durationLabel = parts.join(' ') || `${Math.floor(totalMinutes / 60)} h`;
+    return {
+      minutes: totalMinutes,
+      spanDays: daySpan + 1,
+      isMultiDay: true,
+      crossesMidnight: false,
+      durationLabel,
+      formatted: `${durationLabel} (del ${formatDateShort(visitDate)} al ${formatDateShort(endDate)})`,
+    };
+  }
+
   const check = validateTimePair(startTime, endTime);
   if (!check.valid) {
     throw new Error(check.reason);
@@ -100,14 +164,19 @@ export function calculateVisitDuration(startTime, endTime) {
 
   return {
     minutes: totalMinutes,
+    spanDays: crossesMidnight ? 2 : 1,
+    isMultiDay: false,
     crossesMidnight,
     durationLabel,
     formatted,
   };
 }
 
-export function formatVisitTimeWindow(startTime, endTime) {
+export function formatVisitTimeWindow(startTime, endTime, visitDate = '', endDate = '') {
   if (!startTime || !endTime) return '—';
+  if (visitDate && endDate && endDate > visitDate) {
+    return `${startTime} (${formatDateShort(visitDate)}) → ${endTime} (${formatDateShort(endDate)})`;
+  }
   const suffix = isOvernightShift(startTime, endTime) ? ' (+1 día)' : '';
   return `${startTime}–${endTime}${suffix}`;
 }
@@ -118,9 +187,20 @@ export function validateVisitInput(input) {
     throw new Error('Selecciona una fecha válida para la visita.');
   }
 
+  const endDate = String(input?.endDate || input?.end_date || visitDate).trim() || visitDate;
+  if (!parseDateParts(endDate)) {
+    throw new Error('Selecciona una fecha de entrega válida.');
+  }
+  if (endDate < visitDate) {
+    throw new Error('La fecha de entrega no puede ser anterior a la fecha de retiro.');
+  }
+  if (diffCalendarDays(endDate, visitDate) > 60) {
+    throw new Error('El rango de una visita admite hasta 60 días.');
+  }
+
   const startTime = String(input?.startTime || input?.start_time || '').trim();
   const endTime = String(input?.endTime || input?.end_time || '').trim();
-  const duration = calculateVisitDuration(startTime, endTime);
+  const duration = calculateVisitDuration(startTime, endTime, visitDate, endDate);
 
   const pickupPlace = String(input?.pickupPlace || input?.pickup_place || '').trim();
   const dropoffPlace = String(input?.dropoffPlace || input?.dropoff_place || '').trim();
@@ -135,6 +215,7 @@ export function validateVisitInput(input) {
 
   return {
     visitDate,
+    endDate,
     startTime,
     endTime,
     pickupPlace,
@@ -190,6 +271,7 @@ export function getConfirmationOriginBadge(visit, actorNames = {}) {
 
 export function detectExternalAgreementConflicts({
   visitDate,
+  endDate = '',
   startTime,
   endTime,
   existingVisits = [],
@@ -201,19 +283,39 @@ export function detectExternalAgreementConflicts({
 } = {}) {
   const warnings = [];
   if (!parseDateParts(visitDate)) return warnings;
+  const resolvedEnd = resolveVisitEndDate({ visit_date: visitDate, end_date: endDate });
+  const targetDates = getVisitDates({ visit_date: visitDate, end_date: resolvedEnd });
+  const seenWarnings = new Set();
 
   for (const v of existingVisits || []) {
-    if (!v || v.id === excludeVisitId) continue;
-    if (v.status !== 'confirmed' || v.visit_date !== visitDate) continue;
-    if (timesOverlap(startTime, endTime, v.start_time, v.end_time)) {
-      warnings.push(
-        `Conflicto con visita ya confirmada (${v.start_time}–${v.end_time}). Este acuerdo se guardará aparte y no sobrescribirá la visita confirmada.`
-      );
+    if (!v || v.id === excludeVisitId || v.status !== 'confirmed') continue;
+    const vStart = v.visit_date;
+    const vEnd = resolveVisitEndDate(v);
+    if (!vStart || resolvedEnd < vStart || visitDate > vEnd) continue;
+
+    let overlaps = false;
+    for (const d of targetDates) {
+      if (d < vStart || d > vEnd) continue;
+      const aStart = d === visitDate ? startTime : '00:00';
+      const aEnd = d === resolvedEnd ? endTime : '23:59';
+      const bStart = d === vStart ? v.start_time : '00:00';
+      const bEnd = d === vEnd ? v.end_time : '23:59';
+      if (timesOverlap(aStart, aEnd, bStart, bEnd)) {
+        overlaps = true;
+        break;
+      }
+    }
+    if (overlaps) {
+      const msg = `Conflicto con visita ya confirmada (${formatVisitDateRange(vStart, vEnd, formatDateShort)} · ${formatVisitTimeWindow(v.start_time, v.end_time, vStart, vEnd)}). Este acuerdo se guardará aparte y no sobrescribirá la visita confirmada.`;
+      if (!seenWarnings.has(msg)) {
+        seenWarnings.add(msg);
+        warnings.push(msg);
+      }
     }
   }
 
   const dayActivities = expandActivitiesForDates({
-    dates: [visitDate],
+    dates: targetDates,
     school,
     pickups,
     sportsActivities,
@@ -223,10 +325,15 @@ export function detectExternalAgreementConflicts({
 
   for (const act of dayActivities) {
     if (!act.start_time || !act.end_time || act.start_time === act.end_time) continue;
-    if (timesOverlap(startTime, endTime, act.start_time, act.end_time)) {
-      warnings.push(
-        `Coincide con ${act.title} (${act.start_time}–${act.end_time}). Revisa coordinación de traslado.`
-      );
+    const d = act.activity_date || visitDate;
+    const winStart = d === visitDate ? startTime : '00:00';
+    const winEnd = d === resolvedEnd ? endTime : '23:59';
+    if (timesOverlap(winStart, winEnd, act.start_time, act.end_time)) {
+      const msg = `Coincide con ${act.title} el ${formatDateShort(d)} (${act.start_time}–${act.end_time}). Revisa coordinación de traslado.`;
+      if (!seenWarnings.has(msg)) {
+        seenWarnings.add(msg);
+        warnings.push(msg);
+      }
     }
   }
 
@@ -244,13 +351,14 @@ export function canUserDigitallyAccept(visit, versions = [], currentUserId = '')
 
 export function buildVisitShareText(visit) {
   if (!visit) return '';
-  const duration = calculateVisitDuration(visit.start_time, visit.end_time);
+  const endDate = resolveVisitEndDate(visit);
+  const duration = calculateVisitDuration(visit.start_time, visit.end_time, visit.visit_date, endDate);
   const statusLabel = VISIT_STATUS_META[visit.status]?.label || visit.status;
 
   const lines = [
     `SamiTime — Propuesta de visita con Samuel (${statusLabel})`,
-    `Fecha: ${formatDateLong(visit.visit_date)}`,
-    `Horario: ${formatVisitTimeWindow(visit.start_time, visit.end_time)} · Duración estimada: ${duration.durationLabel}`,
+    `Fecha: ${formatVisitDateRange(visit.visit_date, endDate, formatDateLong)}`,
+    `Horario: ${formatVisitTimeWindow(visit.start_time, visit.end_time, visit.visit_date, endDate)} · Duración estimada: ${duration.durationLabel}`,
     `Retiro: ${visit.pickup_place} (retira: ${visit.pickup_by})`,
     `Entrega: ${visit.dropoff_place} (devuelve: ${visit.dropoff_by})`,
   ];
@@ -274,7 +382,7 @@ export function partitionVisitsForDashboard(visits = [], todayStr = toLocalDateS
   });
 
   const upcomingConfirmed = sortedAsc.filter(
-    (v) => v.status === 'confirmed' && v.visit_date >= todayStr
+    (v) => v.status === 'confirmed' && resolveVisitEndDate(v) >= todayStr
   );
 
   const pendingProposals = sortedAsc.filter(

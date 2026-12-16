@@ -251,11 +251,11 @@ function renderEventDetailModal(event, selectedDate, isOwner = true) {
     rowsHtml = `
       <div class="info-row">
         <span class="info-key">Fecha</span>
-        <span class="info-val">${escapeHtml(formatDateLong(event.date))}</span>
+        <span class="info-val">${escapeHtml(m.isMultiDay && m.dateRangeLabel ? m.dateRangeLabel : formatDateLong(event.date))}</span>
       </div>
       <div class="info-row">
         <span class="info-key">Horario</span>
-        <span class="info-val">${escapeHtml(event.timeText)}</span>
+        <span class="info-val">${escapeHtml(m.isMultiDay && m.fullTimeWindow ? m.fullTimeWindow : event.timeText)}</span>
       </div>
       <div class="info-row">
         <span class="info-key">Estado</span>
