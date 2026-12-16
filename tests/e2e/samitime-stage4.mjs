@@ -150,7 +150,6 @@ async function runStage4E2E(appUrl, mock) {
     // Cancel the visit on visitDate2 with reason -> disappears from active calendar, stays in History
     await page.click(`#card-pending-proposals [data-visit-row] [data-open-visit-detail]`);
     await page.waitForSelector('#visit-detail-backdrop');
-    await page.click('#visit-detail-backdrop details summary');
     await page.fill('#visit-action-reason', 'Reprogramada');
     await page.click('[data-cancel-visit]');
     await page.waitForFunction(() =>

@@ -138,7 +138,7 @@ async function main() {
     // Reject Proposal 2
     await pageMember.locator('#card-pending-proposals [data-open-visit-detail]').first().click();
     await pageMember.waitForSelector('#visit-detail-backdrop');
-    await pageMember.click('#visit-detail-backdrop .config-details summary');
+    await pageMember.waitForSelector('#visit-action-reason');
     await pageMember.fill('#visit-action-reason', 'No disponible');
     await pageMember.click('[data-reject-visit]');
     await pageMember.waitForFunction(() =>

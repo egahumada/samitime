@@ -51,6 +51,7 @@ import {
   acceptProposalDigital,
   cancelVisit,
   createVisitProposal,
+  deleteVisitProposal,
   getVisitsWorkspaceData,
   registerExternalAgreement,
   rejectProposal,
@@ -2428,6 +2429,26 @@ function bindVisitsEvents() {
         await cancelVisit(getState().session, { visit, reason });
         await refreshVisitsState();
         showToast('Visita cancelada. Se conservó el historial.');
+      } catch (err) {
+        showToast(err.message, { variant: 'error' });
+      }
+    });
+  });
+
+  document.querySelectorAll('[data-delete-visit]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (!isCurrentUserOwner()) {
+        showToast('Solo el propietario puede eliminar visitas o propuestas.', { variant: 'error' });
+        return;
+      }
+      const id = btn.getAttribute('data-delete-visit');
+      const visit = (getState().visits?.items || []).find((v) => v.id === id);
+      if (!visit) return;
+      try {
+        await deleteVisitProposal(getState().session, { visit });
+        visitsUiState = { ...visitsUiState, detailVisitId: null };
+        await refreshVisitsState();
+        showToast('Visita eliminada correctamente.');
       } catch (err) {
         showToast(err.message, { variant: 'error' });
       }

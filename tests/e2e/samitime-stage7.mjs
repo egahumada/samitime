@@ -232,7 +232,6 @@ async function runStage7DesktopE2E(appUrl, mock) {
     await pageMama.waitForSelector('#visit-detail-backdrop');
     assert.equal(await pageMama.locator('[data-cancel-visit]').count(), 0);
     assert.equal(await pageMama.locator('[data-open-change-for]').count(), 0);
-    await pageMama.click('#visit-detail-backdrop .config-details summary');
     await pageMama.fill('#visit-action-reason', 'Tiene control médico');
     await pageMama.click('[data-reject-visit]');
     await pageMama.waitForFunction(() =>
@@ -273,7 +272,6 @@ async function runStage7DesktopE2E(appUrl, mock) {
     await pagePapa.waitForSelector('#card-pending-proposals [data-open-visit-detail]');
     await pagePapa.click('#card-pending-proposals [data-open-visit-detail]');
     await pagePapa.waitForSelector('#visit-detail-backdrop');
-    await pagePapa.click('#visit-detail-backdrop .config-details summary');
     await pagePapa.fill('#visit-action-reason', 'Reprogramamos');
     await pagePapa.click('[data-cancel-visit]');
     await pagePapa.waitForFunction(() =>

@@ -730,6 +730,27 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
         }
       }
 
+      if (table === 'rpc/delete_visit_proposal' && req.method === 'POST') {
+        const body = await readBody(req);
+        const visit = db.visits.find((v) => v.id === body.p_visit_id);
+        if (!visit) {
+          sendJson(res, 200, false);
+          return;
+        }
+        if (!isHouseholdMember(visit.household_id, uid) || !isHouseholdOwner(visit.household_id, uid)) {
+          sendJson(res, 403, { message: 'Solo el propietario puede eliminar visitas o propuestas.' });
+          return;
+        }
+        db.visits = db.visits.filter((v) => v.id !== visit.id);
+        db.visit_versions = db.visit_versions.filter((vv) => vv.visit_id !== visit.id);
+        db.visit_events = db.visit_events.filter((ve) => ve.visit_id !== visit.id);
+        db.notifications = db.notifications.filter(
+          (n) => !(n.entity_type === 'visit' && n.entity_id === visit.id)
+        );
+        sendJson(res, 200, true);
+        return;
+      }
+
       if (table === 'visit_versions') {
         if (req.method === 'GET') {
           const eqHh = url.searchParams.get('household_id')?.replace(/^eq\./, '');

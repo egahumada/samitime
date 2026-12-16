@@ -16,6 +16,7 @@ import {
   acceptProposalDigital,
   cancelVisit,
   createVisitProposal,
+  deleteVisitProposal,
   getVisitsWorkspaceData,
   registerExternalAgreement,
   rejectProposal,
@@ -309,6 +310,18 @@ test('Individual mode & Shared mode visit flows, versions, history, external vs 
       config: cfg,
     });
     assert.equal(outsiderData.visits.length, 0);
+
+    // Delete visit: blocked for member, allowed for owner
+    await assert.rejects(
+      () => deleteVisitProposal(sessionMama, { visit: v2 }, { config: cfg }),
+      /propietario/i
+    );
+    await deleteVisitProposal(sessionPapa, { visit: v2 }, { config: cfg });
+    const afterDelete = await getVisitsWorkspaceData(sessionPapa, {
+      householdId: papa.householdId,
+      config: cfg,
+    });
+    assert.equal(afterDelete.visits.some((v) => v.id === v2.id), false);
   } finally {
     clearSupabaseConfig();
     await mock.close();

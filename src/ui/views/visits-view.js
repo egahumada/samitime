@@ -499,27 +499,37 @@ function renderVisitDetailModal(state, uiState) {
         ${
           !isTerminal && (isOwner || isPending)
             ? `
-              <details class="config-details">
-                <summary><span>${isOwner ? 'Rechazar o cancelar visita' : 'Rechazar propuesta'}</span></summary>
-                <div class="form-stack">
-                  <div class="field">
-                    <label class="field-label" for="visit-action-reason">Motivo o comentario</label>
-                    <input class="field-input" id="visit-action-reason" type="text" placeholder="Ej. Cambio de planes o motivo de respuesta" />
-                  </div>
-                  <div class="grid-2">
-                    ${
-                      isPending
-                        ? `<button type="button" class="btn btn-outline btn-sm" data-reject-visit="${escapeHtml(visit.id)}">Rechazar propuesta</button>`
-                        : ''
-                    }
-                    ${
-                      isOwner
-                        ? `<button type="button" class="btn btn-danger btn-sm" data-cancel-visit="${escapeHtml(visit.id)}">Cancelar visita</button>`
-                        : ''
-                    }
-                  </div>
+              <div class="card card-soft form-stack" style="padding:14px;">
+                <div class="field">
+                  <label class="field-label" for="visit-action-reason">Motivo o comentario (opcional)</label>
+                  <input class="field-input" id="visit-action-reason" type="text" placeholder="Ej. Cambio de planes, error de carga o imprevisto" />
                 </div>
-              </details>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                  ${
+                    isPending
+                      ? `<button type="button" class="btn btn-outline btn-sm" data-reject-visit="${escapeHtml(visit.id)}">Rechazar propuesta</button>`
+                      : ''
+                  }
+                  ${
+                    isOwner
+                      ? `<button type="button" class="btn btn-danger btn-sm" data-cancel-visit="${escapeHtml(visit.id)}">Cancelar visita</button>`
+                      : ''
+                  }
+                  ${
+                    isOwner
+                      ? `<button type="button" class="btn btn-outline btn-sm" style="color:var(--danger);border-color:var(--danger);" data-delete-visit="${escapeHtml(visit.id)}" title="Elimina permanentemente si se creó por error">Eliminar</button>`
+                      : ''
+                  }
+                </div>
+              </div>
+            `
+            : isOwner && isTerminal
+            ? `
+              <div style="display:flex;justify-content:flex-end;">
+                <button type="button" class="btn btn-outline btn-sm" style="color:var(--danger);border-color:var(--danger);" data-delete-visit="${escapeHtml(visit.id)}">
+                  Eliminar del historial
+                </button>
+              </div>
             `
             : ''
         }

@@ -327,11 +327,19 @@ async function main() {
     await pageOwner.locator('#card-pending-proposals [data-open-visit-detail]').first().click();
     await pageOwner.waitForSelector('[data-accept-digital]');
     assert.ok((await pageOwner.locator('[data-open-change-for]').count()) >= 1);
+    assert.equal(await pageOwner.locator('[data-cancel-visit]').isVisible(), true);
+    assert.equal(await pageOwner.locator('[data-delete-visit]').isVisible(), true);
     await pageOwner.click('[data-accept-digital]');
     await pageOwner.waitForFunction(() =>
       document.querySelector('#visit-detail-backdrop')?.innerText.includes('Confirmación digital')
     );
     await pageOwner.click('#btn-close-visit-detail');
+
+    // Owner deletes the remaining mistaken pending multi-day proposal directly from detail modal
+    await pageOwner.locator('#card-pending-proposals [data-open-visit-detail]').first().click();
+    await pageOwner.waitForSelector('[data-delete-visit]');
+    await pageOwner.click('[data-delete-visit]');
+    await pageOwner.waitForSelector('#visit-detail-backdrop', { state: 'detached' });
 
     // 3. IPHONE SAFARI / WEBKIT COMPATIBILITY (390px)
     const ctxIphone = await webkitBrowser.newContext({

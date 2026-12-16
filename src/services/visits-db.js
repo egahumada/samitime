@@ -634,3 +634,26 @@ export async function cancelVisit(session, { visit, reason = '' }, options = {})
 
   return Array.isArray(rows) ? rows[0] || visit : visit;
 }
+
+export async function deleteVisitProposal(session, { visit }, options = {}) {
+  const userId = session?.user?.id;
+  if (!userId || !visit?.id) throw new Error('Visita inválida.');
+
+  try {
+    await visitsRestRequest('/rpc/delete_visit_proposal', {
+      method: 'POST',
+      body: { p_visit_id: visit.id },
+      session,
+      ...options,
+    });
+    return true;
+  } catch (err) {
+    const msg = String(err?.message || '');
+    if (err?.status === 404 || msg.includes('delete_visit_proposal') || msg.includes('PGRST202')) {
+      throw new Error(
+        'Para eliminar visitas definitivamente ejecuta primero el script 018_visit_owner_delete.sql en Supabase; mientras tanto puedes usar Cancelar visita.'
+      );
+    }
+    throw err;
+  }
+}
