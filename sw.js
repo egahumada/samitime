@@ -1,4 +1,4 @@
-const CACHE_NAME = 'samitime-shell-v8-stage7';
+const CACHE_NAME = 'samitime-shell-v8-stage7b';
 
 const APP_SHELL_ASSETS = [
   '/',

@@ -277,6 +277,34 @@ function renderCycleConfigurator(cycle, uiState) {
 }
 
 export function renderShiftsView(state, uiState = {}) {
+  const isMemberNonOwner = Boolean(state.isSharedActive && state.isHouseholdOwner === false);
+  if (isMemberNonOwner) {
+    return `
+      <section class="content-area" data-view="turnos">
+        <div class="page-header">
+          <span class="page-eyebrow">Modo compartido • Acceso familiar</span>
+          <h1 class="page-title">Turnos laborales privados</h1>
+          <p class="page-lead">
+            Los turnos laborales 6×2 pertenecen exclusivamente al administrador del hogar. Como miembro autorizado puedes consultar el calendario, responder o proponer visitas y revisar actividades escolares y deportivas.
+          </p>
+        </div>
+        <article class="card">
+          <div class="alert-box status-success">
+            La coordinación de visitas se gestiona desde la sección <strong>Visitas</strong> (aceptar, rechazar o proponer cambios).
+          </div>
+          <div class="grid-2">
+            <button type="button" class="btn btn-primary btn-block" data-nav="visitas">
+              Ir a Visitas
+            </button>
+            <button type="button" class="btn btn-soft btn-block" data-nav="calendario">
+              Ver Calendario
+            </button>
+          </div>
+        </article>
+      </section>
+    `;
+  }
+
   const cycle = state.shifts?.cycle || null;
   const exceptions = state.shifts?.exceptions || [];
   const todayStr = toLocalDateString();

@@ -56,11 +56,13 @@ export function renderHomeView(state) {
 
   const personalHousehold = state.activeHousehold || state.households?.[0] || null;
   const isShared = Boolean(state.isSharedActive);
+  const isOwner = state.isHouseholdOwner !== false;
   const connOk = state.supabaseStatus?.ok;
   const todayStr = toLocalDateString();
-  const summary = state.shifts?.cycle
-    ? getShiftsSummary(todayStr, state.shifts.cycle, state.shifts.exceptions)
-    : null;
+  const summary =
+    isOwner && state.shifts?.cycle
+      ? getShiftsSummary(todayStr, state.shifts.cycle, state.shifts.exceptions)
+      : null;
   const visitsList = state.visits?.items || [];
   const confirmedUpcoming = visitsList.filter((v) => v.status === 'confirmed' && v.visit_date >= todayStr);
   const pendingVisits = visitsList.filter((v) => v.status === 'proposed' || v.status === 'change_requested');
@@ -76,7 +78,7 @@ export function renderHomeView(state) {
     ? `${school.name}${sportsCount ? ` · ${sportsCount} activ.` : ''}`
     : 'Configurar horarios y fútbol';
 
-  const sami = getSamiPoseAndMessage(summary);
+  const sami = getSamiPoseAndMessage(isOwner ? summary : null);
 
   return `
     <section class="content-area" data-view="inicio">
@@ -85,7 +87,9 @@ export function renderHomeView(state) {
         <h1 class="page-title">Hola, ${escapeHtml(displayName)}</h1>
         <p class="page-lead">
           ${
-            isShared
+            isShared && !isOwner
+              ? 'Estás conectada en modo compartido para revisar el calendario familiar, proponer y responder visitas, y ver actividades de Samuel.'
+              : isShared
               ? 'Tu hogar está en modo compartido con permisos diferenciados y turnos laborales protegidos.'
               : 'Tu espacio en SamiTime está activo en modo individual y sincronizado con Supabase.'
           }
@@ -100,15 +104,28 @@ export function renderHomeView(state) {
           </div>
           <p class="card-muted">
             ${
-              isShared
+              isShared && !isOwner
+                ? `${escapeHtml(personalHousehold?.name || 'Hogar familiar')} comparte visitas y actividades escolares/deportivas. Puedes aceptar, rechazar o proponer cambios en visitas.`
+                : isShared
                 ? `${escapeHtml(personalHousehold?.name || 'Hogar familiar')} comparte visitas y actividades autorizadas. Los horarios laborales detallados siguen siendo privados.`
                 : `${escapeHtml(personalHousehold?.name || 'Mi espacio personal')} está configurado de forma privada. Puedes activar el modo compartido desde Configuración cuando desees.`
             }
           </p>
-          <button type="button" class="btn btn-hero" data-nav="turnos">
-            ${iconSvg('shifts', 20)}
-            <span>${summary ? 'Ver Mis turnos 6×2' : 'Configurar mis turnos 6×2'}</span>
-          </button>
+          ${
+            isOwner
+              ? `
+                <button type="button" class="btn btn-hero" data-nav="turnos">
+                  ${iconSvg('shifts', 20)}
+                  <span>${summary ? 'Ver Mis turnos 6×2' : 'Configurar mis turnos 6×2'}</span>
+                </button>
+              `
+              : `
+                <button type="button" class="btn btn-hero" data-nav="visitas">
+                  ${iconSvg('visits', 20)}
+                  <span>Ver propuestas y visitas</span>
+                </button>
+              `
+          }
         </article>
 
         <article class="card" aria-label="Compañero Sami">
@@ -141,17 +158,23 @@ export function renderHomeView(state) {
         </div>
 
         <div class="grid-3">
-          <button type="button" class="action-tile" data-nav="turnos">
-            <span class="action-tile-icon">${iconSvg('shifts', 24)}</span>
-            <span>
-              <span class="action-tile-title">Mis turnos</span>
-              <span class="action-tile-sub">${
-                summary
-                  ? `Hoy: ${escapeHtml(summary.today.effective.label)}`
-                  : 'Configura tu ciclo 6×2'
-              }</span>
-            </span>
-          </button>
+          ${
+            isOwner
+              ? `
+                <button type="button" class="action-tile" data-nav="turnos">
+                  <span class="action-tile-icon">${iconSvg('shifts', 24)}</span>
+                  <span>
+                    <span class="action-tile-title">Mis turnos</span>
+                    <span class="action-tile-sub">${
+                      summary
+                        ? `Hoy: ${escapeHtml(summary.today.effective.label)}`
+                        : 'Configura tu ciclo 6×2'
+                    }</span>
+                  </span>
+                </button>
+              `
+              : ''
+          }
 
           <button type="button" class="action-tile" data-nav="calendario">
             <span class="action-tile-icon">${iconSvg('calendar', 24)}</span>

@@ -186,9 +186,13 @@ async function runStage4E2E(appUrl, mock) {
     await pageMama.click('#form-login button[type="submit"]');
     await pageMama.waitForSelector('[data-view="inicio"]');
 
-    // Mamá must NOT see Papá's private 6x2 shift cycle (RLS isolation!)
-    await pageMama.click('.sidebar-rail [data-nav="turnos"]');
-    await pageMama.waitForSelector('#form-cycle-config');
+    // Mamá must NOT see Papá's private 6x2 shift cycle nor have Mis turnos editor in shared mode!
+    assert.equal(await pageMama.locator('.sidebar-rail [data-nav="turnos"]').count(), 0);
+    await pageMama.evaluate(() => {
+      window.location.hash = '#/turnos';
+    });
+    await pageMama.waitForSelector('[data-view="turnos"]');
+    assert.equal(await pageMama.locator('#form-cycle-config').count(), 0);
 
     // Mamá opens Visitas and digitally accepts Papá's proposal
     await pageMama.click('.sidebar-rail [data-nav="visitas"]');

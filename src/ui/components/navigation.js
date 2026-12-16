@@ -7,6 +7,14 @@ export const MAIN_SECTIONS = [
   { id: 'turnos', label: 'Mis turnos', icon: 'shifts' },
 ];
 
+function getVisibleSections(state) {
+  const isMemberNonOwner = Boolean(state?.isSharedActive && state?.isHouseholdOwner === false);
+  if (isMemberNonOwner) {
+    return MAIN_SECTIONS.filter((item) => item.id !== 'turnos');
+  }
+  return MAIN_SECTIONS;
+}
+
 export function renderSidebar(state) {
   const displayName =
     state.profile?.display_name ||
@@ -14,7 +22,7 @@ export function renderSidebar(state) {
     state.session?.user?.email?.split('@')[0] ||
     'Usuario';
 
-  const navButtons = MAIN_SECTIONS.map(
+  const navButtons = getVisibleSections(state).map(
     (item) => `
       <button
         type="button"
@@ -119,7 +127,8 @@ export function renderTopBar(state) {
 }
 
 export function renderBottomNav(state) {
-  const items = MAIN_SECTIONS.map(
+  const sections = getVisibleSections(state);
+  const items = sections.map(
     (item) => `
       <button
         type="button"
@@ -134,7 +143,7 @@ export function renderBottomNav(state) {
   ).join('');
 
   return `
-    <nav class="bottom-nav" aria-label="Navegación principal móvil">
+    <nav class="bottom-nav" style="grid-template-columns:repeat(${sections.length}, 1fr);" aria-label="Navegación principal móvil">
       ${items}
     </nav>
   `;

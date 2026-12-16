@@ -71,22 +71,33 @@ export function renderSettingsView(state, settingsUi = {}) {
         </div>
 
         <div class="theme-switch-group" role="group" aria-label="Modalidad de SamiTime">
-          <button
-            type="button"
-            class="theme-choice ${!wantsSharedFlow ? 'active' : ''}"
-            id="btn-mode-individual"
-          >
-            ${iconSvg('user', 20)}
-            <span>A. Individual</span>
-          </button>
-          <button
-            type="button"
-            class="theme-choice ${wantsSharedFlow ? 'active' : ''}"
-            id="btn-mode-shared"
-          >
-            ${iconSvg('visits', 20)}
-            <span>B. Compartida</span>
-          </button>
+          ${
+            isOwner
+              ? `
+                <button
+                  type="button"
+                  class="theme-choice ${!wantsSharedFlow ? 'active' : ''}"
+                  id="btn-mode-individual"
+                >
+                  ${iconSvg('user', 20)}
+                  <span>A. Individual</span>
+                </button>
+                <button
+                  type="button"
+                  class="theme-choice ${wantsSharedFlow ? 'active' : ''}"
+                  id="btn-mode-shared"
+                >
+                  ${iconSvg('visits', 20)}
+                  <span>B. Compartida</span>
+                </button>
+              `
+              : `
+                <div class="theme-choice active" style="grid-column:span 2;cursor:default;">
+                  ${iconSvg('visits', 20)}
+                  <span>Modo compartido activo (solo lectura de modalidad)</span>
+                </div>
+              `
+          }
         </div>
 
         <div class="info-list">
@@ -246,32 +257,38 @@ export function renderSettingsView(state, settingsUi = {}) {
       }
 
       <!-- PRIVACIDAD DE TURNOS LABORALES -->
-      <article class="card" id="card-shift-privacy">
-        <div class="card-header">
-          <h2 class="card-title">Privacidad de tus turnos laborales</h2>
-          <span class="ev-pill event-shift-morning">${iconSvg('shield', 14)} Privado</span>
-        </div>
-        <p class="card-muted">
-          Tus horarios laborales detallados (horas, turnos de noche y notas personales) nunca se comparten con otros miembros del hogar.
-        </p>
-        ${
-          activeCycle
-            ? `
-              <form id="form-shift-privacy" class="form-stack">
-                <div class="field">
-                  <label class="field-label" for="select-shift-sharing">Qué puede ver la otra persona en su calendario</label>
-                  <select class="field-input" id="select-shift-sharing" name="shiftSharingMode">
-                    ${SHIFT_SHARING_OPTIONS.map(
-                      (opt) => `<option value="${opt.id}" ${currentSharingMode === opt.id ? 'selected' : ''}>${escapeHtml(opt.label)}</option>`
-                    ).join('')}
-                  </select>
-                </div>
-                <button type="submit" class="btn btn-soft btn-block">Guardar privacidad de turnos</button>
-              </form>
-            `
-            : `<p class="field-hint">Configura primero tu ciclo 6×2 en Mis turnos para ajustar esta preferencia.</p>`
-        }
-      </article>
+      ${
+        isOwner
+          ? `
+            <article class="card" id="card-shift-privacy">
+              <div class="card-header">
+                <h2 class="card-title">Privacidad de tus turnos laborales</h2>
+                <span class="ev-pill event-shift-morning">${iconSvg('shield', 14)} Privado</span>
+              </div>
+              <p class="card-muted">
+                Tus horarios laborales detallados (horas, turnos de noche y notas personales) nunca se comparten con otros miembros del hogar.
+              </p>
+              ${
+                activeCycle
+                  ? `
+                    <form id="form-shift-privacy" class="form-stack">
+                      <div class="field">
+                        <label class="field-label" for="select-shift-sharing">Qué puede ver la otra persona en su calendario</label>
+                        <select class="field-input" id="select-shift-sharing" name="shiftSharingMode">
+                          ${SHIFT_SHARING_OPTIONS.map(
+                            (opt) => `<option value="${opt.id}" ${currentSharingMode === opt.id ? 'selected' : ''}>${escapeHtml(opt.label)}</option>`
+                          ).join('')}
+                        </select>
+                      </div>
+                      <button type="submit" class="btn btn-soft btn-block">Guardar privacidad de turnos</button>
+                    </form>
+                  `
+                  : `<p class="field-hint">Configura primero tu ciclo 6×2 en Mis turnos para ajustar esta preferencia.</p>`
+              }
+            </article>
+          `
+          : ''
+      }
 
       <!-- NOTIFICACIONES Y PREFERENCIAS (ETAPA 7) -->
       <article class="card" id="card-notification-preferences">

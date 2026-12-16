@@ -196,6 +196,10 @@ async function runStage7DesktopE2E(appUrl, mock) {
     await pageMama.click('#form-login button[type="submit"]');
     await pageMama.waitForSelector('[data-view="inicio"]');
 
+    // Mamá (member) must NEVER see Mis turnos navigation or shift editor
+    assert.equal(await pageMama.locator('.sidebar-rail [data-nav="turnos"]').count(), 0);
+    assert.equal(await pageMama.locator('.bottom-nav [data-nav="turnos"]').count(), 0);
+
     // Test 5 & 9: Mamá sees unread notification badge for new proposals and zero private shifts
     await pageMama.waitForSelector('#notif-unread-badge');
     await pageMama.click('#btn-open-notifications');
@@ -248,6 +252,8 @@ async function runStage7DesktopE2E(appUrl, mock) {
     // Test 8: Notification preferences (disable upcoming_visit + explicit browser permission explanation)
     await pageMama.click('.sidebar-rail [data-nav="configuracion"]');
     await pageMama.waitForSelector('#card-notification-preferences');
+    assert.equal(await pageMama.locator('#card-shift-privacy').count(), 0);
+    assert.equal(await pageMama.locator('#btn-mode-individual').count(), 0);
     await pageMama.uncheck('#pref-upcoming_visit');
     await pageMama.click('#form-notification-preferences button[type="submit"]');
     await pageMama.waitForSelector('#toast-region .toast');

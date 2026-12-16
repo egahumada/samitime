@@ -1011,8 +1011,12 @@ function bindShiftsAndCalendarEvents() {
 
   document.getElementById('form-cycle-config')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const { session, shifts } = getState();
+    const { session, shifts, isSharedActive, isHouseholdOwner } = getState();
     if (!session) return;
+    if (isSharedActive && isHouseholdOwner === false) {
+      showToast('Solo el administrador del hogar puede configurar turnos laborales.', { variant: 'error' });
+      return;
+    }
     const { startDate, pattern } = readCycleDraftFromForm();
 
     shiftsUiState = { ...shiftsUiState, busy: true, draftStartDate: startDate, draftPattern: pattern };
@@ -2560,6 +2564,14 @@ async function bootstrap() {
   }
 
   setState({ ready: true });
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('hashchange', () => {
+      if (getState().session) {
+        setState({ route: getRouteFromHash() });
+      }
+    });
+  }
 
   if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', () => {

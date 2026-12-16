@@ -435,8 +435,9 @@ export function renderCalendarView(state, calendarUi = {}, exceptionUi = {}, exp
   const filters = calendarUi.filters || DEFAULT_CALENDAR_FILTERS;
   const legendOpen = calendarUi.legendOpen !== false;
 
-  const cycle = state.shifts?.cycle || null;
-  const exceptions = state.shifts?.exceptions || [];
+  const isOwner = state.isHouseholdOwner !== false;
+  const cycle = isOwner ? state.shifts?.cycle || null : null;
+  const exceptions = isOwner ? state.shifts?.exceptions || [] : [];
   const visits = state.visits?.items?.length ? state.visits.items : state.calendarSources?.visits || [];
   const activities = state.calendarSources?.activities || [];
   const school = state.activities?.school || state.calendarSources?.school || null;
@@ -502,12 +503,16 @@ export function renderCalendarView(state, calendarUi = {}, exceptionUi = {}, exp
           </div>
         </div>
         <p class="page-lead">
-          Visualiza tus turnos 6×2, días libres, visitas, colegio y fútbol en un solo lugar.
+          ${
+            isOwner
+              ? 'Visualiza tus turnos 6×2, días libres, visitas, colegio y fútbol en un solo lugar.'
+              : 'Visualiza visitas, horarios escolares, retiros y partidos de fútbol de Samuel en un solo lugar.'
+          }
         </p>
       </div>
 
       ${
-        !cycle
+        !cycle && isOwner
           ? `
             <article class="card card-soft">
               <div class="card-header">
