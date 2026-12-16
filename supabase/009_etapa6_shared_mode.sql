@@ -70,6 +70,7 @@ end $$;
 
 -- Refuerza que un miembro no pueda auto-agregarse ni escalar permisos por REST directo
 drop policy if exists "household_members_insert_admin_or_initial_owner" on public.household_members;
+drop policy if exists "household_members_insert_owner_only" on public.household_members;
 create policy "household_members_insert_owner_only"
   on public.household_members
   for insert
@@ -84,6 +85,7 @@ create policy "household_members_insert_owner_only"
   );
 
 drop policy if exists "household_members_update_admin" on public.household_members;
+drop policy if exists "household_members_update_owner_only" on public.household_members;
 create policy "household_members_update_owner_only"
   on public.household_members
   for update
