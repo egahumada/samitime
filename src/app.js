@@ -522,7 +522,9 @@ async function refreshNotificationsState() {
   }
 }
 
-async function refreshAvailabilityForVisibleRange() {
+let lastMemberSyncAt = 0;
+
+async function refreshAvailabilityForVisibleRange({ showFeedback = false, includeSharedData = false } = {}) {
   const { session, isSharedActive, isHouseholdOwner, calendarSources } = getState();
   const householdId = getCurrentHouseholdId();
   if (!session || !householdId || !isSharedActive || isHouseholdOwner !== false) {
@@ -531,28 +533,85 @@ async function refreshAvailabilityForVisibleRange() {
   const baseDate = `${calendarUiState.year}-${String(calendarUiState.month).padStart(2, '0')}-15`;
   const startDate = addDays(baseDate, -25);
   const endDate = addDays(baseDate, 35);
+  lastMemberSyncAt = Date.now();
   try {
-    const [sharedShiftsData, availData] = await Promise.all([
+    const [sharedShiftsData, availData, visitsData, activitiesData] = await Promise.all([
       getHouseholdSharedCalendarShifts(session, {
         householdId,
         startDate,
         endDate,
-      }).catch(() => null),
+      }),
       getHouseholdAvailabilitySummary(session, {
         householdId,
         startDate,
         endDate,
       }).catch(() => null),
+      includeSharedData
+        ? getVisitsWorkspaceData(session, { householdId }).catch(() => null)
+        : Promise.resolve(null),
+      includeSharedData
+        ? getActivitiesWorkspaceData(session, { householdId }).catch(() => null)
+        : Promise.resolve(null),
     ]);
-    setState({
+
+    const prevShifts = Array.isArray(calendarSources?.sharedShifts) ? calendarSources.sharedShifts : [];
+    const mergedShifts = Array.isArray(sharedShiftsData)
+      ? [
+          ...prevShifts.filter((s) => s.shift_date < startDate || s.shift_date > endDate),
+          ...sharedShiftsData,
+        ]
+      : prevShifts;
+
+    const prevAvail = Array.isArray(calendarSources?.availability) ? calendarSources.availability : [];
+    const mergedAvail = Array.isArray(availData)
+      ? [
+          ...prevAvail.filter((a) => a.availability_date < startDate || a.availability_date > endDate),
+          ...availData,
+        ]
+      : prevAvail;
+
+    const patch = {
       calendarSources: {
         ...calendarSources,
-        sharedShifts: Array.isArray(sharedShiftsData) ? sharedShiftsData : calendarSources.sharedShifts || [],
-        availability: Array.isArray(availData) ? availData : calendarSources.availability || [],
+        sharedShifts: mergedShifts,
+        availability: mergedAvail,
+        ...(visitsData ? { visits: visitsData.visits || [] } : {}),
+        ...(activitiesData
+          ? {
+              school: activitiesData.school || null,
+              pickups: activitiesData.pickups || [],
+              sportsActivities: activitiesData.sportsActivities || [],
+              activityExceptions: activitiesData.activityExceptions || [],
+            }
+          : {}),
       },
-    });
-  } catch {
-    // Keep previously loaded availability
+    };
+    if (visitsData) {
+      patch.visits = {
+        loaded: true,
+        items: visitsData.visits || [],
+        versionsByVisit: visitsData.versionsByVisit || {},
+        eventsByVisit: visitsData.eventsByVisit || {},
+        actorNames: visitsData.actorNames || {},
+      };
+    }
+    if (activitiesData) {
+      patch.activities = {
+        loaded: true,
+        school: activitiesData.school || null,
+        pickups: activitiesData.pickups || [],
+        sportsActivities: activitiesData.sportsActivities || [],
+        activityExceptions: activitiesData.activityExceptions || [],
+      };
+    }
+    setState(patch);
+    if (showFeedback) {
+      showToast('Calendario actualizado con los últimos cambios.');
+    }
+  } catch (err) {
+    if (showFeedback) {
+      showToast(err.message || 'No se pudo sincronizar el calendario.', { variant: 'error' });
+    }
   }
 }
 
@@ -1846,6 +1905,10 @@ function bindShiftsAndCalendarEvents() {
   });
 
   // Calendar navigation, modes, filters, legend, and event details
+  document.getElementById('btn-cal-refresh')?.addEventListener('click', () => {
+    refreshAvailabilityForVisibleRange({ showFeedback: true, includeSharedData: true });
+  });
+
   document.querySelectorAll('[data-cal-mode]').forEach((btn) => {
     btn.addEventListener('click', () => {
       calendarUiState = {
@@ -1854,6 +1917,7 @@ function bindShiftsAndCalendarEvents() {
         activeEventId: null,
       };
       render(getState());
+      refreshAvailabilityForVisibleRange();
     });
   });
 
@@ -3362,12 +3426,38 @@ async function bootstrap() {
   resetInactivityLockTimer();
 
   if (typeof document !== 'undefined') {
+    const maybeSyncSharedMember = () => {
+      const st = getState();
+      if (!st.session?.access_token || st.locked) return;
+      if (st.isSharedActive && st.isHouseholdOwner === false) {
+        if (Date.now() - lastMemberSyncAt > 2500) {
+          refreshAvailabilityForVisibleRange({ includeSharedData: true });
+        }
+      }
+    };
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && getState().session?.access_token) {
         refreshNotificationsState();
         resetInactivityLockTimer();
+        maybeSyncSharedMember();
       }
     });
+    if (typeof window !== 'undefined') {
+      window.addEventListener('focus', maybeSyncSharedMember);
+      window.setInterval(() => {
+        const st = getState();
+        if (
+          document.visibilityState === 'visible' &&
+          st.session?.access_token &&
+          !st.locked &&
+          st.route === 'calendario' &&
+          st.isSharedActive &&
+          st.isHouseholdOwner === false
+        ) {
+          refreshAvailabilityForVisibleRange({ includeSharedData: true });
+        }
+      }, 20000);
+    }
   }
 }
 

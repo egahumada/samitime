@@ -616,6 +616,11 @@ export function renderCalendarView(state, calendarUi = {}, exceptionUi = {}, exp
             <h1 class="page-title" style="margin-top:6px;">Calendario</h1>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            ${
+              !isOwner && state.isSharedActive
+                ? `<button type="button" class="btn btn-soft btn-sm" id="btn-cal-refresh" title="Sincronizar últimos cambios del propietario">Sincronizar</button>`
+                : ''
+            }
             <button type="button" class="btn btn-primary btn-sm" id="btn-open-calendar-export">
               ${iconSvg('download', 16)}
               <span>Exportar / Compartir</span>

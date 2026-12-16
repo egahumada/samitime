@@ -267,6 +267,23 @@ async function main() {
     );
     assert.equal(androidOverflow, false, 'Android member view must have no horizontal overflow');
 
+    // Owner updates cycle from a new future date (today+10 -> Noche), Member clicks Sincronizar and gets exact update
+    const futureTramoDate = addDays(todayStr, 10);
+    await pageOwner.click('.sidebar-rail [data-nav="turnos"]');
+    await pageOwner.click('#btn-new-cycle-tramo');
+    await pageOwner.fill('#cycle-start-date', futureTramoDate);
+    await pageOwner.selectOption('#cycle-first-preset', 'night');
+    await pageOwner.click('#form-cycle-config button[type="submit"]');
+    await pageOwner.waitForSelector('#btn-edit-cycle');
+
+    await pageMember.click('#btn-cal-today');
+    await pageMember.waitForSelector('#btn-cal-refresh');
+    await pageMember.click('#btn-cal-refresh');
+    await pageMember.waitForFunction(
+      (d) => (document.querySelector(`[data-cal-date="${d}"]`)?.innerText || '').includes('Noche'),
+      futureTramoDate
+    );
+
     // Member sets up pattern -> locks -> tests logout from Lock Screen
     await pageMember.click('#btn-open-settings');
     await pageMember.click('#btn-open-pattern-setup');

@@ -297,6 +297,43 @@ test('Sami companion cubre los 8 estados requeridos y RLS protege shift_correcti
     assert.equal(shared[3].has_exception, true);
     assert.equal(shared[6].shift_type, 'off'); // day 7 Libre
 
+    // Owner adds a 2nd timeline segment from 2026-12-09 (Tarde, rotativo) -> Member RPC reflects EXACT same schedule
+    const cycle2 = await saveShiftCycle(
+      ownerSession,
+      {
+        householdId: hhId,
+        startDate: '2026-12-09',
+        rotationMode: 'forward',
+        patternDays: createDefaultPattern('afternoon'),
+      },
+      { config: cfg }
+    );
+    const sharedTimeline = await getHouseholdSharedCalendarShifts(
+      memberSession,
+      { householdId: hhId, startDate: '2026-12-01', endDate: '2026-12-24' },
+      { config: cfg }
+    );
+    const ownerCycles = [cycle, cycle2];
+    const ownerCorrMap = buildCorrectionsMap([
+      { correction_date: '2026-12-03', shift_type: 'afternoon', start_time: '15:00', end_time: '23:00' },
+    ]);
+    const ownerExMap = buildExceptionsMap([
+      {
+        exception_date: '2026-12-04',
+        kind: 'replacement',
+        shift_type: 'night',
+        start_time: '23:00',
+        end_time: '07:00',
+      },
+    ]);
+    for (const row of sharedTimeline) {
+      const ownerShift = computeShiftForDate(row.shift_date, ownerCycles, ownerExMap, ownerCorrMap);
+      assert.equal(row.shift_type, ownerShift.effective.shiftType, `Mismatch on ${row.shift_date}`);
+      assert.equal(row.label, ownerShift.effective.label, `Label mismatch on ${row.shift_date}`);
+      assert.equal(row.has_correction, ownerShift.hasCorrection, `Correction flag mismatch on ${row.shift_date}`);
+      assert.equal(row.has_exception, ownerShift.hasException, `Exception flag mismatch on ${row.shift_date}`);
+    }
+
     // Member is blocked by RLS from writing/deleting shift_corrections or exceptions
     await assert.rejects(
       () =>

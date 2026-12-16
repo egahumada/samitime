@@ -1,4 +1,4 @@
-const CACHE_NAME = 'samitime-shell-v13-cycle6x2';
+const CACHE_NAME = 'samitime-shell-v14-sync';
 
 const APP_SHELL_ASSETS = [
   '/',
@@ -89,8 +89,12 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/auth/') || url.pathname.startsWith('/rest/')) return;
 
-  // Network-first for navigation and runtime config so updates take effect cleanly
-  if (request.mode === 'navigate' || url.pathname === '/src/config.js') {
+  // Network-first for navigation, JS/CSS source code, and runtime config so updates take effect cleanly
+  if (
+    request.mode === 'navigate' ||
+    url.pathname === '/index.html' ||
+    url.pathname.startsWith('/src/')
+  ) {
     event.respondWith(
       fetch(request)
         .then((response) => {
@@ -100,7 +104,9 @@ self.addEventListener('fetch', (event) => {
           }
           return response;
         })
-        .catch(() => caches.match(request).then((cached) => cached || caches.match('/index.html')))
+        .catch(() =>
+          caches.match(request).then((cached) => cached || (request.mode === 'navigate' ? caches.match('/index.html') : undefined))
+        )
     );
     return;
   }
