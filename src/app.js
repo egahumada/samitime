@@ -20,9 +20,11 @@ import {
 } from './services/supabase-db.js';
 import {
   deleteShiftCorrection,
+  deleteShiftCycle,
   deleteShiftException,
   getActiveShiftCycle,
   getShiftCorrections,
+  getShiftCycles,
   getShiftExceptions,
   saveShiftCycle,
   upsertShiftCorrection,
@@ -34,6 +36,7 @@ import {
   addDays,
   createDefaultPattern,
   isOffShiftType,
+  resolveCycleForDate,
   toLocalDateString,
   validateTimePair,
 } from './domain/shifts.js';
@@ -165,8 +168,10 @@ function createDefaultCalendarUi({ preservePreferences = false } = {}) {
 
 let shiftsUiState = {
   editingCycle: false,
+  editingCycleId: null,
   busy: false,
   draftStartDate: '',
+  draftRotationMode: 'forward',
   draftPattern: null,
   editMode: 'exception',
   exceptionDate: null,
@@ -327,8 +332,8 @@ async function loadUserShifts(session, householdId = null, isSharedActive = fals
     const todayStr = toLocalDateString();
     const startAvail = addDays(todayStr, -35);
     const endAvail = addDays(todayStr, 55);
-    const [cycle, corrections, exceptions, visitsData, activitiesData, accessData, sharedShiftsData, availData] = await Promise.all([
-      getActiveShiftCycle(session),
+    const [cycles, corrections, exceptions, visitsData, activitiesData, accessData, sharedShiftsData, availData] = await Promise.all([
+      getShiftCycles(session),
       getShiftCorrections(session).catch(() => []),
       getShiftExceptions(session),
       getVisitsWorkspaceData(session, { householdId }).catch(() => ({
@@ -362,10 +367,12 @@ async function loadUserShifts(session, householdId = null, isSharedActive = fals
           }).catch(() => [])
         : Promise.resolve([]),
     ]);
+    const activeCycle = resolveCycleForDate(todayStr, cycles) || cycles[cycles.length - 1] || null;
     setState({
       shifts: {
         loaded: true,
-        cycle,
+        cycle: activeCycle,
+        cycles,
         corrections,
         exceptions,
       },
@@ -1327,6 +1334,7 @@ function bindPatternLockEvents() {
 
 function readCycleDraftFromForm() {
   const startDate = document.getElementById('cycle-start-date')?.value || toLocalDateString();
+  const rotationMode = document.getElementById('cycle-rotation-mode')?.value || 'forward';
   const pattern = [];
   for (let i = 0; i < 6; i += 1) {
     const type = document.getElementById(`day-type-${i}`)?.value || 'morning';
@@ -1342,7 +1350,7 @@ function readCycleDraftFromForm() {
       endTime,
     });
   }
-  return { startDate, pattern };
+  return { startDate, rotationMode, pattern };
 }
 
 function openShiftModalForDate(dateStr, editMode = 'exception') {
@@ -1416,37 +1424,102 @@ function bindShiftsAndCalendarEvents() {
       showToast('Solo el propietario puede configurar turnos laborales.', { variant: 'error' });
       return;
     }
-    const cycle = getState().shifts?.cycle;
+    const { cycle, cycles } = getState().shifts || {};
+    const targetCycle = cycle || cycles?.[cycles.length - 1] || null;
     shiftsUiState = {
       ...shiftsUiState,
       editingCycle: true,
-      draftStartDate: cycle?.start_date || toLocalDateString(),
-      draftPattern: cycle?.pattern_days ? structuredClone(cycle.pattern_days) : createDefaultPattern('morning'),
+      editingCycleId: targetCycle?.id || null,
+      draftStartDate: targetCycle?.start_date || toLocalDateString(),
+      draftRotationMode: targetCycle?.rotation_mode || 'forward',
+      draftPattern: targetCycle?.pattern_days ? structuredClone(targetCycle.pattern_days) : createDefaultPattern('morning'),
     };
     render(getState());
+  });
+
+  document.getElementById('btn-new-cycle-tramo')?.addEventListener('click', () => {
+    if (!isCurrentUserOwner()) return;
+    const { cycle } = getState().shifts || {};
+    shiftsUiState = {
+      ...shiftsUiState,
+      editingCycle: true,
+      editingCycleId: null,
+      draftStartDate: toLocalDateString(),
+      draftRotationMode: cycle?.rotation_mode || 'forward',
+      draftPattern: createDefaultPattern('morning'),
+    };
+    render(getState());
+  });
+
+  document.querySelectorAll('[data-edit-cycle-id]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (!isCurrentUserOwner()) return;
+      const cid = btn.getAttribute('data-edit-cycle-id');
+      const target = (getState().shifts?.cycles || []).find((c) => c.id === cid);
+      if (!target) return;
+      shiftsUiState = {
+        ...shiftsUiState,
+        editingCycle: true,
+        editingCycleId: target.id,
+        draftStartDate: target.start_date,
+        draftRotationMode: target.rotation_mode || 'forward',
+        draftPattern: structuredClone(target.pattern_days || createDefaultPattern('morning')),
+      };
+      render(getState());
+    });
+  });
+
+  document.querySelectorAll('[data-delete-cycle-id]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (!isCurrentUserOwner()) return;
+      const cid = btn.getAttribute('data-delete-cycle-id');
+      const { session } = getState();
+      if (!session || !cid) return;
+      try {
+        await deleteShiftCycle(session, { cycleId: cid, householdId: getCurrentHouseholdId() });
+        const cycles = await getShiftCycles(session);
+        const todayStr = toLocalDateString();
+        const activeCycle = resolveCycleForDate(todayStr, cycles) || cycles[cycles.length - 1] || null;
+        setState({
+          shifts: {
+            ...getState().shifts,
+            cycle: activeCycle,
+            cycles,
+          },
+        });
+        showToast('Tramo eliminado del historial de turnos.');
+      } catch (err) {
+        showToast(err.message || 'No se pudo eliminar el tramo.', { variant: 'error' });
+      }
+    });
   });
 
   document.getElementById('btn-cancel-cycle-config')?.addEventListener('click', () => {
-    shiftsUiState = { ...shiftsUiState, editingCycle: false, draftPattern: null };
+    shiftsUiState = { ...shiftsUiState, editingCycle: false, editingCycleId: null, draftPattern: null };
     render(getState());
   });
 
-  document.getElementById('btn-apply-cycle-preset')?.addEventListener('click', () => {
+  const applyPresetSelection = () => {
     const presetType = document.getElementById('cycle-first-preset')?.value || 'morning';
     const startDate = document.getElementById('cycle-start-date')?.value || toLocalDateString();
+    const rotationMode = document.getElementById('cycle-rotation-mode')?.value || 'forward';
     shiftsUiState = {
       ...shiftsUiState,
       draftStartDate: startDate,
+      draftRotationMode: rotationMode,
       draftPattern: createDefaultPattern(presetType),
     };
     render(getState());
-  });
+  };
+
+  document.getElementById('btn-apply-cycle-preset')?.addEventListener('click', applyPresetSelection);
+  document.getElementById('cycle-first-preset')?.addEventListener('change', applyPresetSelection);
 
   document.querySelectorAll('.cycle-day-type').forEach((sel) => {
     sel.addEventListener('change', (e) => {
       const idx = Number(e.currentTarget.getAttribute('data-day-idx'));
       const newType = e.currentTarget.value;
-      const { startDate, pattern } = readCycleDraftFromForm();
+      const { startDate, rotationMode, pattern } = readCycleDraftFromForm();
       const preset = SHIFT_TYPES[newType] || SHIFT_TYPES.morning;
       pattern[idx] = {
         dayIndex: idx + 1,
@@ -1458,6 +1531,7 @@ function bindShiftsAndCalendarEvents() {
       shiftsUiState = {
         ...shiftsUiState,
         draftStartDate: startDate,
+        draftRotationMode: rotationMode,
         draftPattern: pattern,
       };
       render(getState());
@@ -1466,33 +1540,50 @@ function bindShiftsAndCalendarEvents() {
 
   document.getElementById('form-cycle-config')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const { session, shifts, isSharedActive, isHouseholdOwner } = getState();
+    const { session, isSharedActive, isHouseholdOwner } = getState();
     if (!session) return;
     if (isSharedActive && isHouseholdOwner === false) {
       showToast('Solo el administrador del hogar puede configurar turnos laborales.', { variant: 'error' });
       return;
     }
-    const { startDate, pattern } = readCycleDraftFromForm();
+    const { startDate, rotationMode, pattern } = readCycleDraftFromForm();
 
-    shiftsUiState = { ...shiftsUiState, busy: true, draftStartDate: startDate, draftPattern: pattern };
+    shiftsUiState = {
+      ...shiftsUiState,
+      busy: true,
+      draftStartDate: startDate,
+      draftRotationMode: rotationMode,
+      draftPattern: pattern,
+    };
     render(getState());
 
     try {
       const saved = await saveShiftCycle(session, {
-        id: shifts?.cycle?.id || null,
+        id: shiftsUiState.editingCycleId || null,
         householdId: getCurrentHouseholdId(),
         startDate,
         patternDays: pattern,
+        rotationMode,
       });
-      shiftsUiState = { ...shiftsUiState, busy: false, editingCycle: false, draftPattern: null };
+      const cycles = await getShiftCycles(session).catch(() => [saved].filter(Boolean));
+      const todayStr = toLocalDateString();
+      const activeCycle = resolveCycleForDate(todayStr, cycles) || cycles[cycles.length - 1] || saved;
+      shiftsUiState = {
+        ...shiftsUiState,
+        busy: false,
+        editingCycle: false,
+        editingCycleId: null,
+        draftPattern: null,
+      };
       setState({
         shifts: {
           ...getState().shifts,
           loaded: true,
-          cycle: saved,
+          cycle: activeCycle,
+          cycles,
         },
       });
-      showToast('Ciclo 6×2 guardado correctamente.');
+      showToast('Ciclo 6×2 guardado desde la fecha seleccionada en adelante.');
     } catch (err) {
       shiftsUiState = { ...shiftsUiState, busy: false };
       render(getState());
@@ -2828,7 +2919,14 @@ function bindSettingsAndInviteEvents() {
         cycleId: shifts.cycle.id,
         shiftSharingMode: mode,
       });
-      setState({ shifts: { ...shifts, cycle: updated || { ...shifts.cycle, shift_sharing_mode: mode } } });
+      const nextCycles = (shifts.cycles || []).map((c) => ({ ...c, shift_sharing_mode: mode }));
+      setState({
+        shifts: {
+          ...shifts,
+          cycle: updated || { ...shifts.cycle, shift_sharing_mode: mode },
+          cycles: nextCycles,
+        },
+      });
       showToast('Privacidad de tus turnos laborales actualizada.');
     } catch (err) {
       showToast(err.message, { variant: 'error' });
@@ -2891,8 +2989,10 @@ function bindSettingsAndInviteEvents() {
 }
 
 function getCalendarExportSourcesFromState(state) {
+  const ownerCycles = state.shifts?.cycles?.length ? state.shifts.cycles : state.shifts?.cycle || null;
   return {
-    cycle: state.shifts?.cycle || null,
+    cycle: ownerCycles,
+    corrections: state.shifts?.corrections || [],
     exceptions: state.shifts?.exceptions || [],
     visits: state.visits?.items?.length ? state.visits.items : state.calendarSources?.visits || [],
     activities: state.calendarSources?.activities || [],

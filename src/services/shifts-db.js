@@ -1,5 +1,12 @@
 import { getSupabaseConfig } from '../config.js';
-import { SHIFT_TYPES, isOffShiftType, normalizePatternDays } from '../domain/shifts.js';
+import {
+  ROTATION_MODES,
+  SHIFT_TYPES,
+  isOffShiftType,
+  normalizePatternDays,
+  resolveCycleForDate,
+  toLocalDateString,
+} from '../domain/shifts.js';
 import { logAuditEvent } from './supabase-db.js';
 
 async function shiftRestRequest(
@@ -45,20 +52,35 @@ async function shiftRestRequest(
   return data;
 }
 
-export async function getActiveShiftCycle(session, options = {}) {
+export async function getShiftCycles(session, options = {}) {
   const userId = session?.user?.id;
-  if (!userId) return null;
+  if (!userId) return [];
 
   const rows = await shiftRestRequest(
-    `/shift_cycles?user_id=eq.${encodeURIComponent(userId)}&is_active=eq.true&select=*&order=updated_at.desc&limit=1`,
+    `/shift_cycles?user_id=eq.${encodeURIComponent(userId)}&is_active=eq.true&select=*&order=start_date.asc,updated_at.asc`,
     { method: 'GET', session, ...options }
   );
-  return Array.isArray(rows) ? rows[0] || null : null;
+  return Array.isArray(rows) ? rows : [];
+}
+
+export async function getActiveShiftCycle(session, options = {}) {
+  const cycles = await getShiftCycles(session, options);
+  if (!cycles.length) return null;
+  const todayStr = toLocalDateString();
+  return resolveCycleForDate(todayStr, cycles) || cycles[cycles.length - 1] || cycles[0];
 }
 
 export async function saveShiftCycle(
   session,
-  { id = null, householdId = null, name = 'Ciclo 6x2', startDate, patternDays },
+  {
+    id = null,
+    householdId = null,
+    name = 'Ciclo 6x2',
+    startDate,
+    patternDays,
+    rotationMode = 'forward',
+    preserveHistory = true,
+  },
   options = {}
 ) {
   const userId = session?.user?.id;
@@ -66,17 +88,26 @@ export async function saveShiftCycle(
   if (!startDate) throw new Error('Selecciona la fecha de inicio del ciclo.');
 
   const normalizedDays = normalizePatternDays(patternDays);
+  const validRotation = ROTATION_MODES[rotationMode] ? rotationMode : 'forward';
+  const existingCycles = await getShiftCycles(session, options).catch(() => []);
+  const matchingByDate = existingCycles.find((c) => c.start_date === startDate) || null;
+  const matchingById = id ? existingCycles.find((c) => c.id === id) || null : null;
+  const targetUpdateId =
+    matchingByDate?.id ||
+    (!preserveHistory && matchingById?.id ? matchingById.id : null) ||
+    (existingCycles.length === 1 && matchingById?.start_date === startDate ? matchingById.id : null);
 
   let savedCycle = null;
-  if (id) {
+  if (targetUpdateId) {
     const rows = await shiftRestRequest(
-      `/shift_cycles?id=eq.${encodeURIComponent(id)}&user_id=eq.${encodeURIComponent(userId)}`,
+      `/shift_cycles?id=eq.${encodeURIComponent(targetUpdateId)}&user_id=eq.${encodeURIComponent(userId)}`,
       {
         method: 'PATCH',
         body: {
           name: String(name || 'Ciclo 6x2').trim(),
           start_date: startDate,
           pattern_days: normalizedDays,
+          rotation_mode: validRotation,
           household_id: householdId,
         },
         headers: { Prefer: 'return=representation' },
@@ -86,15 +117,8 @@ export async function saveShiftCycle(
     );
     savedCycle = Array.isArray(rows) ? rows[0] || null : rows;
   } else {
-    const existing = await getActiveShiftCycle(session, options);
-    if (existing?.id) {
-      return saveShiftCycle(
-        session,
-        { id: existing.id, householdId, name, startDate, patternDays: normalizedDays },
-        options
-      );
-    }
-
+    const inheritedSharing =
+      existingCycles.find((c) => c.shift_sharing_mode)?.shift_sharing_mode || 'full_calendar';
     const rows = await shiftRestRequest('/shift_cycles', {
       method: 'POST',
       body: {
@@ -103,8 +127,10 @@ export async function saveShiftCycle(
         name: String(name || 'Ciclo 6x2').trim(),
         start_date: startDate,
         pattern_days: normalizedDays,
+        rotation_mode: validRotation,
         is_active: true,
-        share_with_household: false,
+        share_with_household: inheritedSharing !== 'none',
+        shift_sharing_mode: inheritedSharing,
       },
       headers: { Prefer: 'return=representation' },
       session,
@@ -117,15 +143,64 @@ export async function saveShiftCycle(
     session,
     {
       householdId,
-      action: id ? 'shift_cycle.updated' : 'shift_cycle.created',
+      action: targetUpdateId ? 'shift_cycle.updated' : 'shift_cycle.created',
       entityType: 'shift_cycle',
       entityId: savedCycle?.id || null,
-      metadata: { start_date: startDate },
+      metadata: { start_date: startDate, rotation_mode: validRotation },
     },
     options
   ).catch(() => {});
 
   return savedCycle;
+}
+
+export async function deleteShiftCycle(session, { cycleId, householdId = null }, options = {}) {
+  const userId = session?.user?.id;
+  if (!userId || !cycleId) throw new Error('Tramo inválido.');
+
+  const cycles = await getShiftCycles(session, options);
+  const remaining = cycles.filter((c) => c.id !== cycleId);
+  if (remaining.length > 0) {
+    const fallbackCycleId = remaining[remaining.length - 1].id;
+    await shiftRestRequest(
+      `/shift_corrections?user_id=eq.${encodeURIComponent(userId)}&cycle_id=eq.${encodeURIComponent(cycleId)}`,
+      {
+        method: 'PATCH',
+        body: { cycle_id: fallbackCycleId },
+        session,
+        ...options,
+      }
+    ).catch(() => {});
+    await shiftRestRequest(
+      `/shift_exceptions?user_id=eq.${encodeURIComponent(userId)}&cycle_id=eq.${encodeURIComponent(cycleId)}`,
+      {
+        method: 'PATCH',
+        body: { cycle_id: fallbackCycleId },
+        session,
+        ...options,
+      }
+    ).catch(() => {});
+  }
+
+  await shiftRestRequest(
+    `/shift_cycles?id=eq.${encodeURIComponent(cycleId)}&user_id=eq.${encodeURIComponent(userId)}`,
+    {
+      method: 'DELETE',
+      session,
+      ...options,
+    }
+  );
+
+  await logAuditEvent(
+    session,
+    {
+      householdId,
+      action: 'shift_cycle.deleted',
+      entityType: 'shift_cycle',
+      entityId: cycleId,
+    },
+    options
+  ).catch(() => {});
 }
 
 export async function getShiftExceptions(session, options = {}) {

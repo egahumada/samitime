@@ -500,14 +500,26 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
         }
         if (req.method === 'PATCH') {
           const eqId = url.searchParams.get('id')?.replace(/^eq\./, '');
+          const eqActive = url.searchParams.get('is_active')?.replace(/^eq\./, '');
           const body = await readBody(req);
-          const target = db.shift_cycles.find((c) => c.id === eqId && c.user_id === uid);
-          if (!target || !canManagePersonalShifts(uid)) {
+          if (!canManagePersonalShifts(uid)) {
             sendJson(res, 200, []);
             return;
           }
-          Object.assign(target, body, { updated_at: new Date().toISOString() });
-          sendJson(res, 200, [target]);
+          const targets = db.shift_cycles.filter(
+            (c) =>
+              c.user_id === uid &&
+              (!eqId || c.id === eqId) &&
+              (!eqActive || String(c.is_active) === eqActive)
+          );
+          if (!targets.length) {
+            sendJson(res, 200, []);
+            return;
+          }
+          for (const target of targets) {
+            Object.assign(target, body, { updated_at: new Date().toISOString() });
+          }
+          sendJson(res, 200, targets);
           return;
         }
         if (req.method === 'DELETE') {
@@ -1135,21 +1147,39 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
           return;
         }
         const hh = db.households.find((h) => h.id === body.p_household_id);
-        const cycle = db.shift_cycles.find((c) => c.user_id === hh?.owner_id && c.is_active);
-        if (!cycle || cycle.shift_sharing_mode !== 'availability_only') {
+        const ownerCycles = db.shift_cycles
+          .filter((c) => c.user_id === hh?.owner_id && c.is_active)
+          .sort((a, b) => (a.start_date < b.start_date ? -1 : a.start_date > b.start_date ? 1 : 0));
+        if (!ownerCycles.length) {
           sendJson(res, 200, []);
           return;
         }
         const out = [];
         const startMs = Date.parse(`${body.p_start_date}T00:00:00Z`);
         const endMs = Date.parse(`${body.p_end_date}T00:00:00Z`);
-        const baseMs = Date.parse(`${cycle.start_date}T00:00:00Z`);
         for (let cur = startMs; cur <= endMs && out.length < 100; cur += 86400000) {
           const dStr = new Date(cur).toISOString().slice(0, 10);
+          let cycle = null;
+          for (const c of ownerCycles) {
+            if (c.start_date <= dStr) cycle = c;
+          }
+          if (!cycle || cycle.shift_sharing_mode !== 'availability_only') continue;
+          const baseMs = Date.parse(`${cycle.start_date}T00:00:00Z`);
           const diff = Math.round((cur - baseMs) / 86400000);
-          const cDay = (((diff % 8) + 8) % 8) + 1;
+          if (diff < 0) continue;
+          const cDay = (diff % 8) + 1;
+          const corr = db.shift_corrections.find((c) => c.user_id === hh.owner_id && c.correction_date === dStr);
           const ex = db.shift_exceptions.find((e) => e.user_id === hh.owner_id && e.exception_date === dStr);
-          const isAvail = ex ? ex.shift_type === 'off' : cDay >= 7;
+          const rawSt = ex
+            ? ex.kind === 'holiday'
+              ? 'holiday'
+              : ex.shift_type
+            : corr
+            ? corr.shift_type
+            : cDay <= 6
+            ? cycle.pattern_days[cDay - 1]?.shiftType || 'morning'
+            : 'off';
+          const isAvail = rawSt === 'off' || rawSt === 'holiday';
           out.push({ availability_date: dStr, availability_status: isAvail ? 'available' : 'unavailable' });
         }
         sendJson(res, 200, out);
@@ -1163,26 +1193,51 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
           return;
         }
         const hh = db.households.find((h) => h.id === body.p_household_id);
-        const cycle = db.shift_cycles.find((c) => c.user_id === hh?.owner_id && c.is_active);
-        const mode = cycle?.shift_sharing_mode || 'full_calendar';
-        if (!cycle || hh?.kind !== 'family' || mode === 'none') {
+        const ownerCycles = db.shift_cycles
+          .filter((c) => c.user_id === hh?.owner_id && c.is_active)
+          .sort((a, b) => (a.start_date < b.start_date ? -1 : a.start_date > b.start_date ? 1 : 0));
+        if (!ownerCycles.length || hh?.kind !== 'family') {
           sendJson(res, 200, []);
           return;
         }
         const labels = { morning: 'Mañana', afternoon: 'Tarde', night: 'Noche', off: 'Libre', holiday: 'Feriado' };
+        const rotDefaults = {
+          morning: ['07:00', '15:00'],
+          afternoon: ['15:00', '23:00'],
+          night: ['23:00', '07:00'],
+        };
+        const rotOrders = {
+          forward: ['morning', 'afternoon', 'night'],
+          reverse: ['morning', 'night', 'afternoon'],
+        };
         const out = [];
         const startMs = Date.parse(`${body.p_start_date}T00:00:00Z`);
         const endMs = Date.parse(`${body.p_end_date}T00:00:00Z`);
-        const baseMs = Date.parse(`${cycle.start_date}T00:00:00Z`);
         for (let cur = startMs; cur <= endMs && out.length < 100; cur += 86400000) {
           const dStr = new Date(cur).toISOString().slice(0, 10);
+          let cycle = null;
+          for (const c of ownerCycles) {
+            if (c.start_date <= dStr) cycle = c;
+          }
+          const mode = cycle?.shift_sharing_mode || 'full_calendar';
+          if (!cycle || mode === 'none') continue;
+          const baseMs = Date.parse(`${cycle.start_date}T00:00:00Z`);
           const diff = Math.round((cur - baseMs) / 86400000);
-          const cDay = (((diff % 8) + 8) % 8) + 1;
+          if (diff < 0) continue;
+          const cDay = (diff % 8) + 1;
           const cNum = Math.floor(diff / 8) + 1;
           let st = cDay <= 6 ? cycle.pattern_days[cDay - 1]?.shiftType || 'morning' : 'off';
-          let lbl = st === 'custom' ? cycle.pattern_days[cDay - 1]?.label || 'Turno especial' : labels[st] || 'Turno';
           let startT = st === 'off' || st === 'holiday' ? '' : cycle.pattern_days[cDay - 1]?.startTime || '';
           let endT = st === 'off' || st === 'holiday' ? '' : cycle.pattern_days[cDay - 1]?.endTime || '';
+          const order = rotOrders[cycle.rotation_mode || 'none'];
+          if (cDay <= 6 && cNum > 1 && order && order.includes(st)) {
+            const steps = (cNum - 1) % order.length;
+            if (steps > 0) {
+              st = order[(order.indexOf(st) + steps) % order.length];
+              [startT, endT] = rotDefaults[st];
+            }
+          }
+          let lbl = st === 'custom' ? cycle.pattern_days[cDay - 1]?.label || 'Turno especial' : labels[st] || 'Turno';
           let notes = '';
           let hasCorr = false;
           let hasEx = false;

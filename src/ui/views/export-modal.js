@@ -18,7 +18,8 @@ export function renderExportModal(state, calendarUi = {}, exportUi = {}) {
   const isOwner = state.isHouseholdOwner !== false;
   const audience = isOwner && exportUi.audience === 'personal' ? 'personal' : 'family';
 
-  const cycle = state.shifts?.cycle || null;
+  const cycle = state.shifts?.cycles?.length ? state.shifts.cycles : state.shifts?.cycle || null;
+  const corrections = state.shifts?.corrections || [];
   const exceptions = state.shifts?.exceptions || [];
   const visits = state.visits?.items?.length ? state.visits.items : state.calendarSources?.visits || [];
   const activities = state.calendarSources?.activities || [];
@@ -49,6 +50,7 @@ export function renderExportModal(state, calendarUi = {}, exportUi = {}) {
       householdName: state.activeHousehold?.name || 'SamiTime',
       sources: {
         cycle,
+        corrections,
         exceptions,
         visits,
         activities,

@@ -141,16 +141,17 @@ test('Corrección de turno programado vs excepción temporal conserva ciclo 6x2 
   const cycle = {
     id: 'cyc-1',
     start_date: '2026-12-01',
-    pattern_days: createDefaultPattern('morning'), // Days 1-2 morning, 3-4 afternoon, 5-6 night, 7-8 off
+    rotation_mode: 'forward',
+    pattern_days: createDefaultPattern('morning'), // Days 1-6 Mañana, 7-8 Libre; Cycle 2 rotates to Tarde
   };
 
-  // Day 3 (2026-12-03) base is afternoon -> correct scheduled shift to morning WITHOUT creating exception
+  // Day 3 (2026-12-03) base is morning -> correct scheduled shift to afternoon WITHOUT creating exception
   const corrections = [
     {
       correction_date: '2026-12-03',
-      shift_type: 'morning',
-      start_time: '07:00',
-      end_time: '15:00',
+      shift_type: 'afternoon',
+      start_time: '15:00',
+      end_time: '23:00',
       notes: 'Corregido al turno real',
     },
   ];
@@ -158,12 +159,13 @@ test('Corrección de turno programado vs excepción temporal conserva ciclo 6x2 
   const corrected = computeShiftForDate('2026-12-03', cycle, new Map(), corrMap);
   assert.equal(corrected.hasCorrection, true);
   assert.equal(corrected.hasException, false);
-  assert.equal(corrected.effective.shiftType, 'morning');
-  assert.equal(corrected.effective.label, 'Mañana');
+  assert.equal(corrected.effective.shiftType, 'afternoon');
+  assert.equal(corrected.effective.label, 'Tarde');
 
-  // Days 7 & 8 remain Libre (6x2 intact)
+  // Days 7 & 8 remain Libre (6x2 intact) and Cycle 2 (Dec 9+) rotates to Tarde
   assert.equal(computeShiftForDate('2026-12-07', cycle, new Map(), corrMap).isWorkDay, false);
   assert.equal(computeShiftForDate('2026-12-08', cycle, new Map(), corrMap).isWorkDay, false);
+  assert.equal(computeShiftForDate('2026-12-09', cycle, new Map(), corrMap).effective.shiftType, 'afternoon');
 
   // Add temporary replacement exception over the corrected date -> restores corrected scheduled shift when removed
   const exMap = buildExceptionsMap([
@@ -180,7 +182,7 @@ test('Corrección de turno programado vs excepción temporal conserva ciclo 6x2 
   assert.equal(withException.hasCorrection, true);
   assert.equal(withException.hasException, true);
   assert.equal(withException.effective.shiftType, 'night');
-  assert.equal(withException.base.shiftType, 'morning'); // scheduled base preserved underneath
+  assert.equal(withException.base.shiftType, 'afternoon'); // scheduled correction preserved underneath
 
   // Cycle pattern supports Libre (off) and Feriado (holiday) without requiring times
   assert.ok(SHIFT_TYPES.off && SHIFT_TYPES.holiday);
@@ -248,9 +250,9 @@ test('Sami companion cubre los 8 estados requeridos y RLS protege shift_correcti
         cycleId: cycle.id,
         householdId: hhId,
         correctionDate: '2026-12-03',
-        shiftType: 'morning',
-        startTime: '07:00',
-        endTime: '15:00',
+        shiftType: 'afternoon',
+        startTime: '15:00',
+        endTime: '23:00',
         notes: 'Corrección programada',
       },
       { config: cfg }
@@ -288,7 +290,7 @@ test('Sami companion cubre los 8 estados requeridos y RLS protege shift_correcti
       { config: cfg }
     );
     assert.equal(shared.length, 8);
-    assert.equal(shared[2].shift_type, 'morning'); // corrected day 3
+    assert.equal(shared[2].shift_type, 'afternoon'); // corrected day 3
     assert.equal(shared[2].has_correction, true);
     assert.equal(shared[2].has_exception, false);
     assert.equal(shared[3].shift_type, 'night'); // exception day 4

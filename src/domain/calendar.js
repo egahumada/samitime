@@ -299,17 +299,20 @@ export function getCalendarEventsForDates(
   const dateSet = new Set(dates);
   const all = [];
 
-  for (const dateStr of dateSet) {
-    const shiftEv = buildShiftCalendarEvent(dateStr, cycle, exMap, corrMap);
-    if (shiftEv) all.push(shiftEv);
+  const hasOwnCycle = Array.isArray(cycle) ? cycle.length > 0 : Boolean(cycle);
+  if (hasOwnCycle) {
+    for (const dateStr of dateSet) {
+      const shiftEv = buildShiftCalendarEvent(dateStr, cycle, exMap, corrMap);
+      if (shiftEv) all.push(shiftEv);
+    }
   }
 
   // Solo si el usuario no tiene su propio ciclo privado, muestra turnos compartidos autorizados o disponibilidad
-  if (!cycle && Array.isArray(sharedShifts) && sharedShifts.length > 0) {
+  if (!hasOwnCycle && Array.isArray(sharedShifts) && sharedShifts.length > 0) {
     for (const shEv of normalizeSharedCalendarShiftsToEvents(sharedShifts)) {
       if (dateSet.has(shEv.date)) all.push(shEv);
     }
-  } else if (!cycle && Array.isArray(availability) && availability.length > 0) {
+  } else if (!hasOwnCycle && Array.isArray(availability) && availability.length > 0) {
     for (const avEv of normalizeAvailabilitySummaryToCalendarEvents(availability)) {
       if (dateSet.has(avEv.date)) all.push(avEv);
     }

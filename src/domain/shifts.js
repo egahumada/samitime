@@ -11,6 +11,27 @@ export function isOffShiftType(shiftType) {
   return shiftType === 'off' || shiftType === 'holiday';
 }
 
+export const ROTATION_MODES = {
+  forward: {
+    id: 'forward',
+    label: 'Rotativo automático (6 Mañana → 6 Tarde → 6 Noche)',
+    shortLabel: 'Rotativo (M → T → N)',
+    order: ['morning', 'afternoon', 'night'],
+  },
+  reverse: {
+    id: 'reverse',
+    label: 'Rotativo inverso (6 Mañana → 6 Noche → 6 Tarde)',
+    shortLabel: 'Rotativo (M → N → T)',
+    order: ['morning', 'night', 'afternoon'],
+  },
+  none: {
+    id: 'none',
+    label: 'Fijo (repetir siempre este bloque)',
+    shortLabel: 'Fijo',
+    order: null,
+  },
+};
+
 export const EXCEPTION_KINDS = {
   replacement: { id: 'replacement', label: 'Reemplazo de compañero', isOff: false },
   operational: { id: 'operational', label: 'Cambio operacional', isOff: false },
@@ -150,33 +171,15 @@ export function formatTimeRange(startTime, endTime, shiftType = '') {
 
 export function createDefaultPattern(firstDayType = 'morning') {
   const preset = SHIFT_TYPES[firstDayType] || SHIFT_TYPES.morning;
-  return Array.from({ length: 6 }, (_, i) => {
-    if (i < 2) {
-      return {
-        dayIndex: i + 1,
-        shiftType: preset.id,
-        label: preset.label,
-        startTime: preset.defaultStart,
-        endTime: preset.defaultEnd,
-      };
-    }
-    if (i < 4) {
-      return {
-        dayIndex: i + 1,
-        shiftType: 'afternoon',
-        label: SHIFT_TYPES.afternoon.label,
-        startTime: SHIFT_TYPES.afternoon.defaultStart,
-        endTime: SHIFT_TYPES.afternoon.defaultEnd,
-      };
-    }
-    return {
-      dayIndex: i + 1,
-      shiftType: 'night',
-      label: SHIFT_TYPES.night.label,
-      startTime: SHIFT_TYPES.night.defaultStart,
-      endTime: SHIFT_TYPES.night.defaultEnd,
-    };
-  });
+  const isOff = isOffShiftType(preset.id);
+  const label = preset.id === 'custom' ? 'Turno especial' : preset.label;
+  return Array.from({ length: 6 }, (_, i) => ({
+    dayIndex: i + 1,
+    shiftType: preset.id,
+    label,
+    startTime: isOff ? '' : preset.defaultStart,
+    endTime: isOff ? '' : preset.defaultEnd,
+  }));
 }
 
 export function normalizePatternDays(days) {
@@ -287,18 +290,65 @@ function normalizeExceptionEffective(ex) {
   };
 }
 
-export function computeShiftForDate(dateStr, cycle, exceptionsMap = null, correctionsMap = null) {
-  if (!cycle?.start_date || !Array.isArray(cycle.pattern_days) || cycle.pattern_days.length !== 6) {
+export function normalizeCyclesList(cycleOrCycles) {
+  const list = Array.isArray(cycleOrCycles) ? cycleOrCycles : cycleOrCycles ? [cycleOrCycles] : [];
+  return list
+    .filter((c) => c?.start_date && Array.isArray(c.pattern_days) && c.pattern_days.length === 6)
+    .slice()
+    .sort((a, b) => {
+      if (a.start_date !== b.start_date) return a.start_date < b.start_date ? -1 : 1;
+      return String(a.updated_at || '').localeCompare(String(b.updated_at || ''));
+    });
+}
+
+export function resolveCycleForDate(dateStr, cycleOrCycles) {
+  const cycles = normalizeCyclesList(cycleOrCycles);
+  if (!cycles.length || !dateStr) return null;
+  let chosen = null;
+  for (const c of cycles) {
+    if (c.start_date <= dateStr) {
+      chosen = c;
+    } else {
+      break;
+    }
+  }
+  return chosen;
+}
+
+function applyRotationToCycleDay(baseRaw, cycleNumber, rotationMode = 'none') {
+  const mode = ROTATION_MODES[rotationMode] || ROTATION_MODES.none;
+  if (cycleNumber <= 1 || !mode.order) return baseRaw;
+  const idx = mode.order.indexOf(baseRaw?.shiftType);
+  if (idx < 0) return baseRaw;
+  const steps = (cycleNumber - 1) % mode.order.length;
+  if (steps === 0) return baseRaw;
+  const nextType = mode.order[(idx + steps) % mode.order.length];
+  const preset = SHIFT_TYPES[nextType];
+  if (!preset) return baseRaw;
+  return {
+    ...baseRaw,
+    shiftType: preset.id,
+    label: preset.label,
+    startTime: preset.defaultStart,
+    endTime: preset.defaultEnd,
+  };
+}
+
+export function computeShiftForDate(dateStr, cycleOrCycles, exceptionsMap = null, correctionsMap = null) {
+  const cycle = resolveCycleForDate(dateStr, cycleOrCycles);
+  if (!cycle) {
     return null;
   }
 
   const diff = diffCalendarDays(dateStr, cycle.start_date);
-  const cycleDay = (((diff % 8) + 8) % 8) + 1; // 1..8 works forward and backward
+  if (diff < 0) return null;
+  const cycleDay = (diff % 8) + 1; // 1..8 from start_date forward
   const cycleNumber = Math.floor(diff / 8) + 1;
 
-  const baseRaw =
-    cycleDay <= 6
-      ? cycle.pattern_days[cycleDay - 1]
+  const patternDay = cycleDay <= 6 ? cycle.pattern_days[cycleDay - 1] : null;
+  const rotatedRaw =
+    patternDay
+      ? applyRotationToCycleDay(patternDay, cycleNumber, cycle.rotation_mode || 'none')
       : {
           dayIndex: cycleDay,
           shiftType: 'off',
@@ -307,19 +357,19 @@ export function computeShiftForDate(dateStr, cycle, exceptionsMap = null, correc
           endTime: '',
         };
 
-  const baseIsOff = isOffShiftType(baseRaw.shiftType);
+  const baseIsOff = isOffShiftType(rotatedRaw.shiftType);
   const cycleBase = {
-    shiftType: baseRaw.shiftType || 'off',
+    shiftType: rotatedRaw.shiftType || 'off',
     label:
-      baseRaw.shiftType === 'off'
+      rotatedRaw.shiftType === 'off'
         ? 'Libre'
-        : baseRaw.shiftType === 'holiday'
+        : rotatedRaw.shiftType === 'holiday'
         ? 'Feriado'
-        : baseRaw.label || SHIFT_TYPES[baseRaw.shiftType]?.label || 'Turno',
-    startTime: baseIsOff ? '' : baseRaw.startTime || '',
-    endTime: baseIsOff ? '' : baseRaw.endTime || '',
+        : rotatedRaw.label || SHIFT_TYPES[rotatedRaw.shiftType]?.label || 'Turno',
+    startTime: baseIsOff ? '' : rotatedRaw.startTime || '',
+    endTime: baseIsOff ? '' : rotatedRaw.endTime || '',
     crossesMidnight:
-      !baseIsOff && isOvernightShift(baseRaw.startTime, baseRaw.endTime),
+      !baseIsOff && isOvernightShift(rotatedRaw.startTime, rotatedRaw.endTime),
   };
 
   const correction = correctionsMap?.get(dateStr) || null;
@@ -329,6 +379,9 @@ export function computeShiftForDate(dateStr, cycle, exceptionsMap = null, correc
 
   return {
     date: dateStr,
+    cycleId: cycle.id || null,
+    cycleStartDate: cycle.start_date,
+    rotationMode: cycle.rotation_mode || 'none',
     cycleDay,
     cycleNumber,
     isWorkDay: !isOffShiftType(effective.shiftType),
@@ -342,35 +395,45 @@ export function computeShiftForDate(dateStr, cycle, exceptionsMap = null, correc
   };
 }
 
-export function getShiftsSummary(todayStr, cycle, exceptions = [], corrections = []) {
-  if (!cycle) return null;
+export function getShiftsSummary(todayStr, cycleOrCycles, exceptions = [], corrections = []) {
+  const cycles = normalizeCyclesList(cycleOrCycles);
+  if (!cycles.length) return null;
   const exMap = exceptions instanceof Map ? exceptions : buildExceptionsMap(exceptions);
   const corrMap = corrections instanceof Map ? corrections : buildCorrectionsMap(corrections);
-  const today = computeShiftForDate(todayStr, cycle, exMap, corrMap);
+  const today = computeShiftForDate(todayStr, cycles, exMap, corrMap);
+
+  const earliestStart = cycles[0].start_date;
+  const futureCycleStart = !today && earliestStart > todayStr ? earliestStart : null;
+  const scanStart = futureCycleStart || todayStr;
 
   let nextFree = null;
-  let nextCycleDate = null;
+  let nextCycleDate = futureCycleStart;
   const upcomingDays = [];
   const upcomingFreeDays = [];
 
-  for (let offset = 0; offset < 32; offset += 1) {
-    const dateStr = addDays(todayStr, offset);
-    const info = computeShiftForDate(dateStr, cycle, exMap, corrMap);
+  for (let offset = 0; offset < 45; offset += 1) {
+    const dateStr = addDays(scanStart, offset);
+    const info = computeShiftForDate(dateStr, cycles, exMap, corrMap);
+    if (!info) continue;
 
-    if (offset < 14) {
+    if (upcomingDays.length < 14) {
       upcomingDays.push(info);
     }
 
     if (!info.isWorkDay) {
       if (!nextFree) {
-        nextFree = { date: dateStr, daysRemaining: offset, info };
+        nextFree = {
+          date: dateStr,
+          daysRemaining: diffCalendarDays(dateStr, todayStr),
+          info,
+        };
       }
       if (upcomingFreeDays.length < 6) {
         upcomingFreeDays.push(info);
       }
     }
 
-    if (offset > 0 && info.cycleDay === 1 && !nextCycleDate) {
+    if (dateStr > todayStr && info.cycleDay === 1 && !nextCycleDate) {
       nextCycleDate = dateStr;
     }
   }
@@ -379,6 +442,7 @@ export function getShiftsSummary(todayStr, cycle, exceptions = [], corrections =
     today,
     nextFree,
     nextCycleDate,
+    futureCycleStart,
     upcomingDays,
     upcomingFreeDays,
   };

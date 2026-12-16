@@ -106,6 +106,17 @@ function getSamiPoseAndMessage({
     };
   }
 
+  if (!summary.today) {
+    return {
+      stateKey: 'calendario',
+      badge: 'Inicio programado',
+      title: summary.futureCycleStart
+        ? `Tu ciclo inicia el ${formatDateShort(summary.futureCycleStart)}`
+        : 'Ciclo programado',
+      text: 'Desde la fecha de inicio elegida en adelante verás tu rotación 6×2 en el calendario.',
+    };
+  }
+
   if (!summary.today.isWorkDay) {
     return {
       stateKey: 'sentado',
@@ -171,11 +182,12 @@ export function renderHomeView(state) {
   const isOwner = state.isHouseholdOwner !== false;
   const connOk = state.supabaseStatus?.ok;
   const todayStr = toLocalDateString();
+  const ownerCycles = state.shifts?.cycles?.length ? state.shifts.cycles : state.shifts?.cycle || null;
   const summary =
-    isOwner && state.shifts?.cycle
+    isOwner && ownerCycles
       ? getShiftsSummary(
           todayStr,
-          state.shifts.cycle,
+          ownerCycles,
           state.shifts.exceptions,
           state.shifts.corrections
         )
@@ -296,8 +308,10 @@ export function renderHomeView(state) {
                   <span>
                     <span class="action-tile-title">Mis turnos</span>
                     <span class="action-tile-sub">${
-                      summary
+                      summary?.today
                         ? `Hoy: ${escapeHtml(summary.today.effective.label)}`
+                        : summary?.futureCycleStart
+                        ? `Inicia: ${escapeHtml(formatDateShort(summary.futureCycleStart))}`
                         : 'Configura tu ciclo 6×2'
                     }</span>
                   </span>

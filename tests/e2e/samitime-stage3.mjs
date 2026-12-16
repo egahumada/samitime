@@ -41,10 +41,11 @@ async function runStage3DesktopAndAndroid(appUrl, mock) {
     await page.click('#form-login button[type="submit"]');
     await page.waitForSelector('[data-view="inicio"]');
 
-    // Configure 6x2 cycle first in Mis turnos
+    // Configure 6x2 cycle first in Mis turnos (6 Mañanas + customize Day 5 as Noche)
     await page.click('.sidebar-rail [data-nav="turnos"]');
     await page.waitForSelector('#form-cycle-config');
     await page.fill('#cycle-start-date', todayStr);
+    await page.selectOption('#day-type-4', 'night');
     await page.click('#form-cycle-config button[type="submit"]');
     await page.waitForSelector('#btn-edit-cycle');
 

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'samitime-shell-v12-refinement';
+const CACHE_NAME = 'samitime-shell-v13-cycle6x2';
 
 const APP_SHELL_ASSETS = [
   '/',

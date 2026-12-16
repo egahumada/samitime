@@ -166,7 +166,7 @@ export async function updateShiftSharingMode(
   const userId = session?.user?.id;
   if (!userId || !cycleId) throw new Error('Configura tu ciclo 6×2 antes de cambiar su privacidad.');
   const rows = await rpcOrRestRequest(
-    `/shift_cycles?id=eq.${encodeURIComponent(cycleId)}&user_id=eq.${encodeURIComponent(userId)}`,
+    `/shift_cycles?user_id=eq.${encodeURIComponent(userId)}&is_active=eq.true`,
     {
       method: 'PATCH',
       body: { shift_sharing_mode: shiftSharingMode },
@@ -175,7 +175,8 @@ export async function updateShiftSharingMode(
       ...options,
     }
   );
-  return Array.isArray(rows) ? rows[0] || null : rows;
+  const list = Array.isArray(rows) ? rows : rows ? [rows] : [];
+  return list.find((c) => c.id === cycleId) || list[0] || null;
 }
 
 export async function getHouseholdAvailabilitySummary(

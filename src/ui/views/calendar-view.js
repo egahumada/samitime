@@ -551,7 +551,8 @@ export function renderCalendarView(state, calendarUi = {}, exceptionUi = {}, exp
   const legendOpen = calendarUi.legendOpen !== false;
 
   const isOwner = state.isHouseholdOwner !== false;
-  const cycle = isOwner ? state.shifts?.cycle || null : null;
+  const ownerCycles = state.shifts?.cycles?.length ? state.shifts.cycles : state.shifts?.cycle || null;
+  const cycle = isOwner ? ownerCycles : null;
   const corrections = isOwner ? state.shifts?.corrections || [] : [];
   const exceptions = isOwner ? state.shifts?.exceptions || [] : [];
   const visits = state.visits?.items?.length ? state.visits.items : state.calendarSources?.visits || [];

@@ -5,6 +5,7 @@ import {
   addDays,
   buildExceptionsMap,
   computeShiftForDate,
+  createDefaultPattern,
   formatTimeRange,
   getMonthGrid,
   getShiftsSummary,
@@ -36,8 +37,49 @@ function makeMemoryStorage() {
 globalThis.localStorage = globalThis.localStorage || makeMemoryStorage();
 globalThis.sessionStorage = globalThis.sessionStorage || makeMemoryStorage();
 
-test('6x2 cycle math: 8-day period, 6 distinct shifts, 2 free days, any weekday start, past & future lookup', () => {
-  // 2026-12-16 is a Wednesday (not Monday!), and all 6 work days are distinct
+test('6x2 cycle math: 6 same shifts + 2 free days, rotation forward, and start_date applies forward only', () => {
+  const morning6 = createDefaultPattern('morning');
+  const afternoon6 = createDefaultPattern('afternoon');
+  const night6 = createDefaultPattern('night');
+  assert.equal(morning6.every((d) => d.shiftType === 'morning'), true);
+  assert.equal(afternoon6.every((d) => d.shiftType === 'afternoon'), true);
+  assert.equal(night6.every((d) => d.shiftType === 'night'), true);
+
+  // Rotating 6x2 forward: Cycle 1 = 6M+2L, Cycle 2 = 6T+2L, Cycle 3 = 6N+2L
+  const rotCycle = {
+    id: 'cyc-rot-1',
+    start_date: '2026-12-01',
+    rotation_mode: 'forward',
+    pattern_days: morning6,
+  };
+  assert.equal(computeShiftForDate('2026-11-30', rotCycle), null); // never overwrites before start_date
+  for (let d = 0; d < 6; d += 1) {
+    assert.equal(computeShiftForDate(addDays('2026-12-01', d), rotCycle).effective.shiftType, 'morning');
+    assert.equal(computeShiftForDate(addDays('2026-12-01', 8 + d), rotCycle).effective.shiftType, 'afternoon');
+    assert.equal(computeShiftForDate(addDays('2026-12-01', 16 + d), rotCycle).effective.shiftType, 'night');
+    assert.equal(computeShiftForDate(addDays('2026-12-01', 24 + d), rotCycle).effective.shiftType, 'morning');
+  }
+  assert.equal(computeShiftForDate('2026-12-07', rotCycle).isWorkDay, false);
+  assert.equal(computeShiftForDate('2026-12-08', rotCycle).isWorkDay, false);
+
+  // Starting a new segment on Day 5 (2026-12-05 -> Tarde) preserves Dec 1..4 and applies Dec 5 forward!
+  const timeline = [
+    rotCycle,
+    {
+      id: 'cyc-rot-2',
+      start_date: '2026-12-05',
+      rotation_mode: 'forward',
+      pattern_days: afternoon6,
+    },
+  ];
+  assert.equal(computeShiftForDate('2026-12-01', timeline).effective.shiftType, 'morning');
+  assert.equal(computeShiftForDate('2026-12-04', timeline).effective.shiftType, 'morning');
+  assert.equal(computeShiftForDate('2026-12-05', timeline).effective.shiftType, 'afternoon');
+  assert.equal(computeShiftForDate('2026-12-10', timeline).effective.shiftType, 'afternoon');
+  assert.equal(computeShiftForDate('2026-12-11', timeline).isWorkDay, false);
+  assert.equal(computeShiftForDate('2026-12-13', timeline).effective.shiftType, 'night'); // rotates forward
+
+  // Fixed (rotation_mode: 'none') still supports 6 distinct shifts across forward cycles
   const sixDistinctDays = normalizePatternDays([
     { dayIndex: 1, shiftType: 'afternoon', startTime: '14:00', endTime: '22:00' },
     { dayIndex: 2, shiftType: 'morning', startTime: '06:30', endTime: '14:30' },
@@ -50,11 +92,11 @@ test('6x2 cycle math: 8-day period, 6 distinct shifts, 2 free days, any weekday 
   const cycle = {
     id: 'cyc-1',
     start_date: '2026-12-16', // Wednesday
+    rotation_mode: 'none',
     pattern_days: sixDistinctDays,
   };
 
-  // Verify 3 consecutive 8-day cycles forward + 1 cycle backward
-  for (let c = -1; c < 3; c += 1) {
+  for (let c = 0; c < 3; c += 1) {
     let workCount = 0;
     let offCount = 0;
     for (let d = 0; d < 8; d += 1) {

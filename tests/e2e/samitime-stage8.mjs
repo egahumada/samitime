@@ -102,17 +102,17 @@ async function main() {
     await pageOwner.click('#form-cycle-config button[type="submit"]');
     await pageOwner.waitForSelector('#btn-edit-cycle');
 
-    const corrDate = addDays(todayStr, 2); // Base cycle Day 3 = Tarde -> Correct directly to Mañana
+    const corrDate = addDays(todayStr, 2); // Base cycle Day 3 = Mañana (6M+2L) -> Correct directly to Tarde
     await pageOwner.click(`[data-open-correction="${corrDate}"]`);
     await pageOwner.waitForSelector('#form-shift-correction');
-    await pageOwner.selectOption('#corr-shift-type', 'morning');
+    await pageOwner.selectOption('#corr-shift-type', 'afternoon');
     await pageOwner.fill('#corr-notes', 'Horario real corregido');
     await pageOwner.click('#form-shift-correction button[type="submit"]');
     await pageOwner.waitForSelector('#exception-modal-backdrop', { state: 'detached' });
     await pageOwner.waitForFunction(
       (d) => {
         const txt = document.querySelector(`[data-shift-date="${d}"]`)?.innerText || '';
-        return txt.includes('Corregido') && txt.includes('Mañana') && !txt.includes('Excepción');
+        return txt.includes('Corregido') && txt.includes('Tarde') && !txt.includes('Excepción');
       },
       corrDate
     );
@@ -121,6 +121,11 @@ async function main() {
     const freeDayStr = addDays(todayStr, 6);
     const freeRowText = await pageOwner.textContent(`[data-shift-date="${freeDayStr}"]`);
     assert.match(freeRowText, /Libre/);
+
+    // Verify rotating block (Day 9 = Cycle 2 -> rotates Mañana -> Tarde) & forward-only new tranche
+    const cycle2Day1 = addDays(todayStr, 8);
+    const rotRowText = await pageOwner.textContent(`[data-shift-date="${cycle2Day1}"]`);
+    assert.match(rotRowText, /Tarde/);
 
     // Add a temporary exception on Day+4 (operational change)
     const exDate = addDays(todayStr, 4);
