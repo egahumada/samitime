@@ -6,6 +6,7 @@ import {
   getWeekCalendarData,
 } from '../../domain/calendar.js';
 import {
+  addDays,
   formatDateLong,
   formatDateShort,
   formatMonthTitle,
@@ -13,6 +14,7 @@ import {
   toLocalDateString,
 } from '../../domain/shifts.js';
 import { escapeHtml, iconSvg } from '../icons.js';
+import { renderSamiAvatar } from '../components/sami-companion.js';
 import { renderExportModal } from './export-modal.js';
 import { renderExceptionModal } from './shifts-view.js';
 
@@ -539,7 +541,7 @@ function renderDayView(selectedDate, todayStr, sources) {
   `;
 }
 
-export function renderCalendarView(state, calendarUi = {}, exceptionUi = {}, exportUi = {}) {
+export function renderCalendarView(state, calendarUi = {}, exceptionUi = {}, exportUi = {}, samiRuntime = null) {
   const todayStr = toLocalDateString();
   const [tYear, tMonth] = todayStr.split('-').map(Number);
 
@@ -607,15 +609,29 @@ export function renderCalendarView(state, calendarUi = {}, exceptionUi = {}, exp
         null
       : null;
 
+  const samiVisible = samiRuntime ? samiRuntime.visible !== false : true;
+  const samiAnimations = samiRuntime ? samiRuntime.animationsEnabled !== false : true;
+  const nearDates = [todayStr, addDays(todayStr, 1)];
+  const nearResult = samiVisible ? getCalendarEventsForDates(nearDates, { ...sources, filters: DEFAULT_CALENDAR_FILTERS }) : null;
+  const nextHighlight = nearResult
+    ? nearDates
+        .flatMap((d) => nearResult.byDate.get(d) || [])
+        .find((ev) => ev.filterCategory === 'soccer' || ev.filterCategory === 'school' || ev.meta?.isConfirmed)
+    : null;
+  const calSamiState =
+    samiRuntime?.overrideState ||
+    (nextHighlight?.filterCategory === 'soccer' ? 'futbol' : 'calendario');
+  const calSamiBubble = samiRuntime?.bubbleText || '';
+
   return `
     <section class="content-area" data-view="calendario">
       <div class="page-header">
-        <div class="card-header">
+        <div class="page-header-row">
           <div>
             <span class="page-eyebrow">Calendario general</span>
             <h1 class="page-title" style="margin-top:6px;">Calendario</h1>
           </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <div class="page-header-actions">
             ${
               !isOwner && state.isSharedActive
                 ? `<button type="button" class="btn btn-soft btn-sm" id="btn-cal-refresh" title="Sincronizar últimos cambios del propietario">Sincronizar</button>`
@@ -637,6 +653,26 @@ export function renderCalendarView(state, calendarUi = {}, exceptionUi = {}, exp
               : 'Calendario compartido autorizado (solo lectura): visualiza turnos de mañana, tarde, noche, días libres, visitas y actividades de Samuel.'
           }
         </p>
+        ${
+          samiVisible && nextHighlight
+            ? `
+              <div class="sami-cal-tip" id="calendar-sami-tip">
+                ${renderSamiAvatar({
+                  stateKey: calSamiState,
+                  alt: 'Sami señalando actividad próxima',
+                  size: 'sm',
+                  interactive: true,
+                  animationsEnabled: samiAnimations,
+                  bubbleText: calSamiBubble,
+                })}
+                <div class="sami-cal-tip-text">
+                  <strong>${escapeHtml(nextHighlight.date === todayStr ? 'Hoy' : 'Mañana')} · ${escapeHtml(nextHighlight.title)}</strong>
+                  <span>${escapeHtml(nextHighlight.timeText)}</span>
+                </div>
+              </div>
+            `
+            : ''
+        }
       </div>
 
       ${
@@ -665,12 +701,12 @@ export function renderCalendarView(state, calendarUi = {}, exceptionUi = {}, exp
         </div>
 
         <div class="calendar-toolbar">
-          <button type="button" class="btn btn-outline btn-sm" id="btn-cal-prev">← Anterior</button>
-          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:center;">
+          <button type="button" class="btn btn-outline btn-sm cal-nav-prev" id="btn-cal-prev">← Anterior</button>
+          <div class="calendar-toolbar-center">
             <h2 class="calendar-month-title">${escapeHtml(toolbarTitle)}</h2>
             <button type="button" class="btn btn-soft btn-sm" id="btn-cal-today">Hoy</button>
           </div>
-          <button type="button" class="btn btn-outline btn-sm" id="btn-cal-next">Siguiente →</button>
+          <button type="button" class="btn btn-outline btn-sm cal-nav-next" id="btn-cal-next">Siguiente →</button>
         </div>
 
         <div class="cal-filter-row" aria-label="Filtros por categoría">

@@ -25,6 +25,12 @@ import {
   normalizePatternDays,
 } from '../../src/domain/shifts.js';
 import { SAMI_STATES } from '../../src/ui/components/sami-companion.js';
+import {
+  SAMI_MANUAL_PHRASES,
+  SAMI_MANUAL_STATES,
+  createSamiBehaviorController,
+  readSamiPreferences,
+} from '../../src/services/sami-behavior.js';
 import { createMockSupabaseServer } from '../helpers/mock-supabase.mjs';
 import { saveSupabaseConfig, clearSupabaseConfig } from '../../src/config.js';
 import { signInWithPassword } from '../../src/services/supabase-auth.js';
@@ -392,4 +398,49 @@ test('Auditoría de seguridad Etapa 8: bloqueo renderizado antes de app-shell y 
     assert.ok(fs.existsSync(path.join(ROOT_DIR, 'assets/character', pose)), `Missing sprite ${pose}`);
     assert.ok(swSource.includes(`/assets/character/${pose}`), `SW must cache ${pose}`);
   }
+});
+
+test('Sami behavior controller: estados completos, sin repeticiones seguidas, cooldowns y eventos reales', () => {
+  installMockStorage();
+  for (const key of ['idle', 'saludo', 'celebracion', 'pensativo', 'motivacion', 'futbol', 'descanso', 'despedida']) {
+    assert.ok(SAMI_STATES[key], `Missing semantic Sami state: ${key}`);
+    assert.ok(SAMI_STATES[key].motionClass.startsWith('sami-motion-'));
+  }
+
+  let clock = 10000;
+  const ctrl = createSamiBehaviorController({
+    now: () => clock,
+    rng: () => 0, // always picks first candidate; no-repeat filter guarantees distinct consecutive state/phrase
+    cooldowns: { manualMs: 900, contextualMs: 4000, reactionDurationMs: 50000, idleTimeoutMs: 60000 },
+  });
+
+  // Unverified contextual tasks must NOT fake congratulations
+  assert.equal(ctrl.triggerContextualEvent('task_completed', { verified: false }), null);
+
+  // Verified app_enter triggers greeting once per session
+  const enter = ctrl.triggerContextualEvent('app_enter');
+  assert.equal(enter.overrideState, 'saludo');
+  assert.equal(ctrl.triggerContextualEvent('app_enter'), null);
+
+  // Manual tap cycles without consecutive repeats & respects cooldown
+  const tap1 = ctrl.triggerManualReaction();
+  assert.ok(SAMI_MANUAL_STATES.includes(tap1.overrideState));
+  assert.ok(SAMI_MANUAL_PHRASES.includes(tap1.bubbleText));
+  assert.equal(ctrl.triggerManualReaction(), null); // within 900ms cooldown
+
+  clock += 1000;
+  const tap2 = ctrl.triggerManualReaction();
+  assert.notEqual(tap2.overrideState, tap1.overrideState);
+  assert.notEqual(tap2.bubbleText, tap1.bubbleText);
+
+  // Hide / animation toggle persisted safely
+  ctrl.updatePreferences({ animationsEnabled: false, visible: false });
+  assert.equal(readSamiPreferences().visible, false);
+  assert.equal(readSamiPreferences().animationsEnabled, false);
+  assert.equal(ctrl.triggerManualReaction(), null);
+
+  ctrl.updatePreferences({ animationsEnabled: true, visible: true });
+  clock += 1000;
+  assert.ok(ctrl.triggerManualReaction());
+  ctrl.destroy();
 });

@@ -45,6 +45,10 @@ export const VISIT_STATUS_META = {
 export const ACTIVITY_TYPE_META = {
   school_schedule: { category: 'school', label: 'Horario colegio', icon: 'school', colorClass: 'event-school' },
   school_pickup: { category: 'school', label: 'Retiro colegio', icon: 'school', colorClass: 'event-school' },
+  school_work: { category: 'school', label: 'Trabajo escolar / Tarea', icon: 'school', colorClass: 'event-school' },
+  parent_meeting: { category: 'school', label: 'Reunión de apoderados', icon: 'school', colorClass: 'event-school' },
+  study: { category: 'school', label: 'Estudio / Evaluación', icon: 'school', colorClass: 'event-school' },
+  school_event: { category: 'school', label: 'Actividad escolar', icon: 'school', colorClass: 'event-school' },
   training: { category: 'soccer', label: 'Entrenamiento', icon: 'soccer', colorClass: 'event-training' },
   match: { category: 'soccer', label: 'Partido', icon: 'trophy', colorClass: 'event-match' },
   special: { category: 'other', label: 'Actividad especial', icon: 'spark', colorClass: 'event-other' },

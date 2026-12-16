@@ -69,7 +69,7 @@ function renderPatternSetupModal(settingsUi) {
   `;
 }
 
-export function renderSettingsView(state, settingsUi = {}) {
+export function renderSettingsView(state, settingsUi = {}, samiRuntime = null) {
   const cfg = getSupabaseConfig();
   const profile = state.profile || {};
   const userEmail = state.session?.user?.email || profile.email || '—';
@@ -506,6 +506,15 @@ export function renderSettingsView(state, settingsUi = {}) {
               <span>Tema oscuro</span>
             </button>
           </div>
+
+          <label class="toggle-row" for="chk-sami-visible" style="margin-top:8px;">
+            <span>Mostrar compañero interactivo Sami</span>
+            <input type="checkbox" id="chk-sami-visible" ${samiRuntime?.visible !== false ? 'checked' : ''} />
+          </label>
+          <label class="toggle-row" for="chk-sami-animations">
+            <span>Activar animaciones suaves de Sami</span>
+            <input type="checkbox" id="chk-sami-animations" ${samiRuntime?.userAnimationsSetting !== false ? 'checked' : ''} />
+          </label>
 
           <hr style="border:0;border-top:1px solid var(--border-subtle);width:100%;margin:4px 0;" />
 

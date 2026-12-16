@@ -1,5 +1,6 @@
 import {
   PICKUP_BY_OPTIONS,
+  SCHOOL_ACTIVITY_TYPE_IDS,
   SPORTS_TYPES,
   WEEKDAYS,
   createEmptyWeeklySchedule,
@@ -184,12 +185,13 @@ function renderSportsModal(uiState) {
   const draft = uiState.sportDraft || {};
   const todayStr = toLocalDateString();
   const type = draft.activity_type || 'training';
+  const isSchoolKind = SCHOOL_ACTIVITY_TYPE_IDS.has(type);
 
   return `
     <div class="modal-backdrop" id="sport-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="sport-modal-title">
       <div class="modal-card">
         <div class="card-header">
-          <h2 id="sport-modal-title" class="card-title">${draft.id ? 'Modificar actividad deportiva' : 'Nueva actividad deportiva'}</h2>
+          <h2 id="sport-modal-title" class="card-title">${draft.id ? 'Modificar actividad' : isSchoolKind ? 'Nueva actividad escolar o de estudio' : 'Nueva actividad deportiva o escolar'}</h2>
           <button type="button" class="icon-btn" id="btn-close-sport-modal" aria-label="Cerrar">✕</button>
         </div>
 
@@ -209,12 +211,12 @@ function renderSportsModal(uiState) {
 
           <div class="field">
             <label class="field-label" for="sport-title">Título</label>
-            <input class="field-input" id="sport-title" name="title" type="text" value="${escapeHtml(draft.title || '')}" placeholder="Ej. Entrenamiento escuela de fútbol / Partido vs..." required />
+            <input class="field-input" id="sport-title" name="title" type="text" value="${escapeHtml(draft.title || '')}" placeholder="Ej. Reunión de apoderados / Trabajo de historia / Entrenamiento" required />
           </div>
 
           <label class="checkbox-row">
             <input type="checkbox" id="sport-is-recurring" name="isRecurring" ${draft.is_recurring ? 'checked' : ''} />
-            <span>Entrenamiento / actividad recurrente semanal</span>
+            <span>Actividad o entrenamiento recurrente semanal</span>
           </label>
 
           <div class="grid-2">
@@ -245,18 +247,18 @@ function renderSportsModal(uiState) {
 
           <div class="grid-2">
             <div class="field">
-              <label class="field-label" for="sport-location">Ubicación / Cancha</label>
-              <input class="field-input" id="sport-location" name="location" type="text" value="${escapeHtml(draft.location || '')}" placeholder="Ej. Cancha Municipal / Complejo Norte" required />
+              <label class="field-label" for="sport-location">Ubicación / Sala / Cancha</label>
+              <input class="field-input" id="sport-location" name="location" type="text" value="${escapeHtml(draft.location || '')}" placeholder="Ej. Colegio / Cancha Municipal / Casa" />
             </div>
             <div class="field">
-              <label class="field-label" for="sport-team">Equipo o categoría (opcional)</label>
-              <input class="field-input" id="sport-team" name="teamCategory" type="text" value="${escapeHtml(draft.team_category || '')}" placeholder="Ej. Sub-10" />
+              <label class="field-label" for="sport-team">Curso, asignatura o categoría (opcional)</label>
+              <input class="field-input" id="sport-team" name="teamCategory" type="text" value="${escapeHtml(draft.team_category || '')}" placeholder="Ej. 4° Básico / Sub-10" />
             </div>
           </div>
 
           <div class="field">
             <label class="field-label" for="sport-notes">Observaciones</label>
-            <input class="field-input" id="sport-notes" name="notes" type="text" value="${escapeHtml(draft.notes || '')}" placeholder="Ej. Llevar canilleras e hidratación" />
+            <input class="field-input" id="sport-notes" name="notes" type="text" value="${escapeHtml(draft.notes || '')}" placeholder="Ej. Llevar materiales, guía de estudio o canilleras" />
           </div>
 
           <button type="submit" class="btn btn-primary btn-block" ${uiState.busy ? 'disabled' : ''}>
@@ -343,7 +345,7 @@ function renderActivityExceptionModal(uiState) {
 }
 
 export function renderActivitiesView(state, uiState = {}) {
-  const isOwner = state.isHouseholdOwner !== false;
+  const canManageActivities = Boolean(state.session?.user?.id);
   const school = state.activities?.school || null;
   const pickups = state.activities?.pickups || [];
   const sportsActivities = state.activities?.sportsActivities || [];
@@ -361,57 +363,54 @@ export function renderActivitiesView(state, uiState = {}) {
     visits,
   });
 
+  const activeSchoolItems = sportsActivities.filter(
+    (a) => SCHOOL_ACTIVITY_TYPE_IDS.has(a.activity_type) && a.recurrence_status === 'active'
+  );
   const enabledDays = (school?.weekly_schedule || []).filter((d) => d.enabled);
 
   return `
     <section class="content-area" data-view="actividades">
       <div class="page-header">
-        <div class="card-header">
+        <div class="page-header-row">
           <div>
             <span class="page-eyebrow">Colegio y Fútbol</span>
             <h1 class="page-title" style="margin-top:6px;">Actividades de Samuel</h1>
           </div>
-          <button type="button" class="btn btn-soft btn-sm" data-nav="calendario">
-            Ver en Calendario
-          </button>
+          <div class="page-header-actions">
+            <button type="button" class="btn btn-soft btn-sm" data-nav="calendario">
+              Ver en Calendario
+            </button>
+          </div>
         </div>
         <p class="page-lead">
-          ${
-            isOwner
-              ? 'Configura horarios escolares, retiros, entrenamientos y partidos sin afectar ni crear visitas automáticamente.'
-              : 'Consulta los horarios escolares, retiros, entrenamientos y partidos compartidos de Samuel.'
-          }
+          Tanto el propietario como los miembros autorizados pueden ingresar horarios escolares, trabajos, reuniones de apoderados, estudios, retiros, entrenamientos y partidos sin crear visitas automáticamente.
         </p>
       </div>
 
-      ${
-        isOwner
-          ? `
-            <div class="grid-2">
-              <button type="button" id="btn-config-school" class="btn btn-primary btn-block">
-                ${iconSvg('school', 20)}
-                <span>Configurar colegio</span>
-              </button>
-              <button type="button" id="btn-new-pickup" class="btn btn-soft btn-block">
-                ${iconSvg('clock', 20)}
-                <span>Registrar retiro</span>
-              </button>
-              <button type="button" id="btn-new-training" class="btn btn-secondary btn-block">
-                ${iconSvg('soccer', 20)}
-                <span>Nuevo entrenamiento</span>
-              </button>
-              <button type="button" id="btn-new-match" class="btn btn-outline btn-block">
-                ${iconSvg('trophy', 20)}
-                <span>Nuevo partido</span>
-              </button>
-            </div>
-          `
-          : `
-            <div class="alert-box status-success">
-              Modo consulta: las actividades escolares y deportivas son administradas por el propietario del hogar.
-            </div>
-          `
-      }
+      <div class="grid-2">
+        <button type="button" id="btn-new-school-activity" class="btn btn-primary btn-block">
+          ${iconSvg('school', 20)}
+          <span>Trabajo escolar / Reunión / Estudio</span>
+        </button>
+        <button type="button" id="btn-new-pickup" class="btn btn-soft btn-block">
+          ${iconSvg('clock', 20)}
+          <span>Registrar retiro</span>
+        </button>
+        <button type="button" id="btn-new-training" class="btn btn-secondary btn-block">
+          ${iconSvg('soccer', 20)}
+          <span>Nuevo entrenamiento</span>
+        </button>
+        <button type="button" id="btn-new-match" class="btn btn-outline btn-block">
+          ${iconSvg('trophy', 20)}
+          <span>Nuevo partido</span>
+        </button>
+      </div>
+      <div>
+        <button type="button" id="btn-config-school" class="btn btn-soft btn-sm">
+          ${iconSvg('school', 18)}
+          <span>Configurar establecimiento y horarios base</span>
+        </button>
+      </div>
 
       ${
         preview.conflicts.length > 0
@@ -526,7 +525,7 @@ export function renderActivitiesView(state, uiState = {}) {
                           </div>
                         </div>
                         ${
-                          isOwner && !isSusp
+                          canManageActivities && !isSusp
                             ? `
                               <div class="shift-row-actions">
                                 <button type="button" class="btn btn-outline btn-sm" data-edit-pickup="${escapeHtml(pk.id)}">Modificar</button>
@@ -536,6 +535,52 @@ export function renderActivitiesView(state, uiState = {}) {
                                     : ''
                                 }
                                 <button type="button" class="btn btn-danger btn-sm" data-suspend-pickup="${escapeHtml(pk.id)}">Suspender</button>
+                              </div>
+                            `
+                            : ''
+                        }
+                      </div>
+                    `;
+                  })
+                  .join('')}
+              </div>
+            `
+        }
+
+        <h3 class="card-title" style="font-size:0.98rem;">Trabajos escolares, reuniones de apoderados y estudio (${activeSchoolItems.length})</h3>
+        ${
+          activeSchoolItems.length === 0
+            ? `<p class="card-muted">Sin trabajos escolares, reuniones ni bloques de estudio registrados todavía.</p>`
+            : `
+              <div class="shift-list">
+                ${activeSchoolItems
+                  .map((act) => {
+                    const typeMeta = SPORTS_TYPES[act.activity_type] || { label: 'Actividad escolar' };
+                    const wdLabel = act.is_recurring
+                      ? WEEKDAYS.find((w) => w.weekday === Number(act.recurrence_weekday))?.label || ''
+                      : '';
+                    return `
+                      <div class="shift-row" data-school-activity-row="${escapeHtml(act.id)}">
+                        <div class="shift-row-main">
+                          <span class="shift-row-date">${escapeHtml(typeMeta.label)} · ${escapeHtml(act.title)}</span>
+                          <span class="shift-row-time">
+                            ${act.is_recurring ? `Todos los ${escapeHtml(wdLabel)}` : escapeHtml(formatDateShort(act.activity_date))} · ${escapeHtml(act.start_time)}–${escapeHtml(act.end_time)}
+                            ${act.location ? ` · ${escapeHtml(act.location)}` : ''}
+                            ${act.team_category ? ` · ${escapeHtml(act.team_category)}` : ''}
+                          </span>
+                          ${act.notes ? `<span class="field-hint">${escapeHtml(act.notes)}</span>` : ''}
+                        </div>
+                        ${
+                          canManageActivities
+                            ? `
+                              <div class="shift-row-actions">
+                                <button type="button" class="btn btn-outline btn-sm" data-edit-sport="${escapeHtml(act.id)}">Modificar</button>
+                                ${
+                                  act.is_recurring
+                                    ? `<button type="button" class="btn btn-soft btn-sm" data-ex-sport="${escapeHtml(act.id)}">Excepción</button>`
+                                    : ''
+                                }
+                                <button type="button" class="btn btn-danger btn-sm" data-suspend-sport="${escapeHtml(act.id)}">Suspender</button>
                               </div>
                             `
                             : ''
@@ -579,7 +624,7 @@ export function renderActivitiesView(state, uiState = {}) {
                           </span>
                         </div>
                         ${
-                          isOwner
+                          canManageActivities
                             ? `
                               <div class="shift-row-actions">
                                 <button type="button" class="btn btn-outline btn-sm" data-edit-sport="${escapeHtml(act.id)}">Modificar</button>
@@ -619,7 +664,7 @@ export function renderActivitiesView(state, uiState = {}) {
                           ${ev.conflictWarning ? `<span class="exception-tag">${escapeHtml(ev.conflictWarning)}</span>` : ''}
                         </div>
                         ${
-                          isOwner
+                          canManageActivities
                             ? `
                               <div class="shift-row-actions">
                                 <button type="button" class="btn btn-outline btn-sm" data-edit-sport="${escapeHtml(ev.sourceEntityId)}">Modificar</button>
@@ -673,10 +718,10 @@ export function renderActivitiesView(state, uiState = {}) {
         }
       </article>
 
-      ${isOwner ? renderSchoolModal(school, uiState) : ''}
-      ${isOwner ? renderPickupModal(state, uiState) : ''}
-      ${isOwner ? renderSportsModal(uiState) : ''}
-      ${isOwner ? renderActivityExceptionModal(uiState) : ''}
+      ${canManageActivities ? renderSchoolModal(school, uiState) : ''}
+      ${canManageActivities ? renderPickupModal(state, uiState) : ''}
+      ${canManageActivities ? renderSportsModal(uiState) : ''}
+      ${canManageActivities ? renderActivityExceptionModal(uiState) : ''}
     </section>
   `;
 }

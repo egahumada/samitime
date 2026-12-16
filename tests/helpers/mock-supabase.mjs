@@ -817,8 +817,8 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
         }
         if (req.method === 'POST') {
           const body = await readBody(req);
-          if (!isHouseholdOwner(body.household_id, uid) || body.created_by !== uid) {
-            sendJson(res, 403, { message: 'Solo el propietario del hogar puede gestionar actividades escolares.' });
+          if (!isHouseholdMember(body.household_id, uid) || body.created_by !== uid) {
+            sendJson(res, 403, { message: 'Solo miembros activos del hogar pueden gestionar actividades escolares.' });
             return;
           }
           const idx = db.schools.findIndex((s) => s.household_id === body.household_id);
@@ -846,8 +846,8 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
         }
         if (req.method === 'POST') {
           const body = await readBody(req);
-          if (!isHouseholdOwner(body.household_id, uid) || body.created_by !== uid) {
-            sendJson(res, 403, { message: 'Solo el propietario del hogar puede gestionar retiros escolares.' });
+          if (!isHouseholdMember(body.household_id, uid) || body.created_by !== uid) {
+            sendJson(res, 403, { message: 'Solo miembros activos del hogar pueden gestionar retiros escolares.' });
             return;
           }
           const row = {
@@ -864,7 +864,7 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
         if (req.method === 'PATCH') {
           const eqId = url.searchParams.get('id')?.replace(/^eq\./, '');
           const body = await readBody(req);
-          const target = db.school_pickups.find((p) => p.id === eqId && isHouseholdOwner(p.household_id, uid));
+          const target = db.school_pickups.find((p) => p.id === eqId && isHouseholdMember(p.household_id, uid));
           if (!target) {
             sendJson(res, 200, []);
             return;
@@ -886,8 +886,8 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
         }
         if (req.method === 'POST') {
           const body = await readBody(req);
-          if (!isHouseholdOwner(body.household_id, uid) || body.created_by !== uid) {
-            sendJson(res, 403, { message: 'Solo el propietario del hogar puede gestionar actividades deportivas.' });
+          if (!isHouseholdMember(body.household_id, uid) || body.created_by !== uid) {
+            sendJson(res, 403, { message: 'Solo miembros activos del hogar pueden gestionar actividades.' });
             return;
           }
           const row = {
@@ -898,7 +898,7 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
             ...body,
           };
           db.sports_activities.push(row);
-          if (row.activity_type === 'match' || row.activity_type === 'special') {
+          if (['match', 'special', 'school_work', 'parent_meeting', 'study', 'school_event'].includes(row.activity_type)) {
             for (const member of db.household_members.filter(
               (m) => m.household_id === row.household_id && m.status === 'active' && m.user_id !== uid
             )) {
@@ -907,7 +907,7 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
                   user_id: member.user_id,
                   household_id: row.household_id,
                   category: 'relevant_activity',
-                  title: row.activity_type === 'match' ? 'Partido programado' : 'Actividad deportiva relevante',
+                  title: row.activity_type === 'match' ? 'Partido programado' : 'Actividad escolar o deportiva relevante',
                   body: `${row.title} el ${row.activity_date} (${row.start_time}–${row.end_time})`,
                   event_date: row.activity_date,
                   event_time: `${row.start_time}–${row.end_time}`,
@@ -925,7 +925,7 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
         if (req.method === 'PATCH') {
           const eqId = url.searchParams.get('id')?.replace(/^eq\./, '');
           const body = await readBody(req);
-          const target = db.sports_activities.find((a) => a.id === eqId && isHouseholdOwner(a.household_id, uid));
+          const target = db.sports_activities.find((a) => a.id === eqId && isHouseholdMember(a.household_id, uid));
           if (!target) {
             sendJson(res, 200, []);
             return;
@@ -1347,8 +1347,8 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
         }
         if (req.method === 'POST') {
           const body = await readBody(req);
-          if (!isHouseholdOwner(body.household_id, uid) || body.created_by !== uid) {
-            sendJson(res, 403, { message: 'Solo el propietario puede registrar excepciones de actividades.' });
+          if (!isHouseholdMember(body.household_id, uid) || body.created_by !== uid) {
+            sendJson(res, 403, { message: 'Solo miembros activos del hogar pueden registrar excepciones de actividades.' });
             return;
           }
           const idx = db.activity_exceptions.findIndex(
@@ -1375,7 +1375,7 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
           db.activity_exceptions = db.activity_exceptions.filter(
             (ex) =>
               !(
-                isHouseholdOwner(ex.household_id, uid) &&
+                isHouseholdMember(ex.household_id, uid) &&
                 (!eqKind || ex.target_kind === eqKind) &&
                 (!eqTarget || ex.target_id === eqTarget) &&
                 (!eqDate || ex.exception_date === eqDate)

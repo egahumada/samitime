@@ -1,4 +1,4 @@
-const CACHE_NAME = 'samitime-shell-v16-visit-delete';
+const CACHE_NAME = 'samitime-shell-v18-activities-mobile-ui';
 
 const APP_SHELL_ASSETS = [
   '/',
@@ -29,6 +29,7 @@ const APP_SHELL_ASSETS = [
   '/src/services/pdf-generator.js',
   '/src/services/calendar-export.js',
   '/src/services/notifications-db.js',
+  '/src/services/sami-behavior.js',
   '/src/ui/icons.js',
   '/src/ui/components/navigation.js',
   '/src/ui/components/pattern-pad.js',

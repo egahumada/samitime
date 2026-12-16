@@ -149,6 +149,10 @@ export function buildUpcomingNotifications({
         act.activity_type === 'match' ||
         act.activity_type === 'special' ||
         act.activity_type === 'school_pickup' ||
+        act.activity_type === 'school_work' ||
+        act.activity_type === 'parent_meeting' ||
+        act.activity_type === 'study' ||
+        act.activity_type === 'school_event' ||
         Boolean(act.conflictWarning);
 
       if (!isRelevant) continue;

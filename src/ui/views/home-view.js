@@ -170,7 +170,7 @@ function getSamiPoseAndMessage({
   };
 }
 
-export function renderHomeView(state) {
+export function renderHomeView(state, samiRuntime = null) {
   const displayName =
     state.profile?.display_name ||
     state.profile?.full_name ||
@@ -209,10 +209,12 @@ export function renderHomeView(state) {
   const sportsCount = (state.activities?.sportsActivities || []).filter((a) => a.recurrence_status === 'active').length;
   const activitiesSubText = school
     ? `${school.name}${sportsCount ? ` · ${sportsCount} activ.` : ''}`
-    : 'Configurar horarios y fútbol';
+    : sportsCount
+    ? `${sportsCount} actividad${sportsCount === 1 ? '' : 'es'} registrada${sportsCount === 1 ? '' : 's'}`
+    : 'Trabajos, reuniones y fútbol';
 
   const sami = getSamiPoseAndMessage({
-    summary: isOwner ? summary : null,
+    summary: isOwner ? ownerCycles && summary : null,
     isOwner,
     isShared,
     todayStr,
@@ -221,6 +223,12 @@ export function renderHomeView(state) {
     sportsActivities: state.activities?.sportsActivities || [],
     sharedTodayShift,
   });
+
+  const samiVisible = samiRuntime ? samiRuntime.visible !== false : true;
+  const samiAnimations = samiRuntime ? samiRuntime.animationsEnabled !== false : true;
+  const effectiveSamiState = samiRuntime?.overrideState || sami.stateKey;
+  const samiBubble = samiRuntime?.bubbleText || '';
+  const pendingShortcutVisit = pendingVisits?.[0] || null;
 
   return `
     <section class="content-area" data-view="inicio">
@@ -276,19 +284,90 @@ export function renderHomeView(state) {
           }
         </article>
 
-        <article class="card" aria-label="Compañero Sami">
-          <div class="card-header">
-            <h2 class="card-title">Sami</h2>
-            <span class="status-pill status-success">${escapeHtml(sami.badge)}</span>
-          </div>
-          <div id="sami-character-slot" class="sami-character-stage" data-character-status="active">
-            ${renderSamiAvatar({ stateKey: sami.stateKey, alt: 'Personaje SamiTime', size: 'md', interactive: true })}
-            <div class="sami-speech">
-              <p class="sami-speech-title">${escapeHtml(sami.title)}</p>
-              <p class="sami-speech-text">${escapeHtml(sami.text)}</p>
-            </div>
-          </div>
-        </article>
+        ${
+          samiVisible
+            ? `
+              <article class="card" aria-label="Compañero Sami">
+                <div class="card-header">
+                  <div style="display:flex;align-items:center;gap:8px;">
+                    <h2 class="card-title">Sami</h2>
+                    <span class="status-pill status-success">${escapeHtml(sami.badge)}</span>
+                  </div>
+                  <div class="sami-card-controls">
+                    <button
+                      type="button"
+                      class="btn btn-outline btn-xs"
+                      id="btn-sami-toggle-anim"
+                      aria-pressed="${samiAnimations ? 'true' : 'false'}"
+                      title="${samiAnimations ? 'Pausar animaciones de Sami' : 'Activar animaciones de Sami'}"
+                    >
+                      ${samiAnimations ? 'Pausar' : 'Animar'}
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn-outline btn-xs"
+                      id="btn-sami-hide"
+                      title="Ocultar temporalmente a Sami"
+                    >
+                      Ocultar
+                    </button>
+                  </div>
+                </div>
+                <div id="sami-character-slot" class="sami-character-stage" data-character-status="active">
+                  ${renderSamiAvatar({
+                    stateKey: effectiveSamiState,
+                    alt: 'Personaje SamiTime',
+                    size: 'md',
+                    interactive: true,
+                    animationsEnabled: samiAnimations,
+                    bubbleText: samiBubble,
+                  })}
+                  ${
+                    pendingShortcutVisit
+                      ? `
+                        <button
+                          type="button"
+                          class="sami-speech sami-shortcut-btn"
+                          id="btn-sami-pending-shortcut"
+                          data-open-pending-visit="${escapeHtml(pendingShortcutVisit.id)}"
+                          aria-label="Abrir propuesta por revisar en Visitas"
+                        >
+                          <span class="sami-speech-title">${escapeHtml(sami.title)}</span>
+                          <span class="sami-speech-text">${escapeHtml(sami.text)}</span>
+                          <span class="sami-shortcut-cta">Ir a revisar propuesta →</span>
+                        </button>
+                      `
+                      : `
+                        <div class="sami-speech">
+                          <p class="sami-speech-title">${escapeHtml(sami.title)}</p>
+                          <p class="sami-speech-text">${escapeHtml(sami.text)}</p>
+                        </div>
+                      `
+                  }
+                </div>
+              </article>
+            `
+            : `
+              <article class="card sami-collapsed-bar" aria-label="Compañero Sami oculto">
+                <div class="card-header">
+                  <div>
+                    <h2 class="card-title">Sami</h2>
+                    <p class="card-muted" style="margin:2px 0 0;">Compañero oculto temporalmente.${
+                      pendingShortcutVisit ? ` Tienes ${pendingVisits.length} propuesta por revisar.` : ''
+                    }</p>
+                  </div>
+                  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                    ${
+                      pendingShortcutVisit
+                        ? `<button type="button" class="btn btn-primary btn-sm" id="btn-sami-pending-shortcut" data-open-pending-visit="${escapeHtml(pendingShortcutVisit.id)}">Revisar propuesta</button>`
+                        : ''
+                    }
+                    <button type="button" class="btn btn-soft btn-sm" id="btn-sami-show">Mostrar a Sami</button>
+                  </div>
+                </div>
+              </article>
+            `
+        }
       </div>
 
       <div class="card">

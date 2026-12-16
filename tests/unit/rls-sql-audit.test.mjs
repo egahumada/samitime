@@ -173,3 +173,16 @@ test('Pre-Stage 8 SQL defines protected is_household_owner, member restrictions,
   assert.match(rlsTest8, /egahumada@gmail\.com/);
   assert.match(rlsTest8, /rollback;/i);
 });
+
+test('Migration 019 allows Owner and active Member to manage shared school and sports activities', () => {
+  const sql19 = fs.readFileSync(path.join(ROOT, 'supabase/019_activities_shared_member_access.sql'), 'utf8');
+  const lower19 = sql19.toLowerCase();
+
+  assert.match(lower19, /school_work/);
+  assert.match(lower19, /parent_meeting/);
+  assert.match(lower19, /study/);
+  assert.match(lower19, /is_household_member/);
+  assert.match(lower19, /sports_activities_insert_member/);
+  assert.match(lower19, /schools_insert_member/);
+  assert.equal(/using\s*\(\s*true\s*\)/i.test(sql19), false);
+});

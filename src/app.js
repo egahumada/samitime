@@ -136,6 +136,25 @@ import {
 } from './services/pattern-lock.js';
 import { bindPatternPad } from './ui/components/pattern-pad.js';
 import { renderLockView } from './ui/views/lock-view.js';
+import { preloadSamiSprites } from './ui/components/sami-companion.js';
+import { createSamiBehaviorController } from './services/sami-behavior.js';
+
+function hasActiveModalOrEditing() {
+  if (typeof document === 'undefined') return false;
+  if (document.querySelector('.modal-backdrop')) return true;
+  const activeTag = document.activeElement?.tagName;
+  return activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT';
+}
+
+const samiController = createSamiBehaviorController({
+  onChange: () => {
+    const st = getState();
+    if (!st.ready || !st.session || st.appLock?.locked) return;
+    if (st.route !== 'inicio' && st.route !== 'calendario') return;
+    if (hasActiveModalOrEditing()) return;
+    render(st);
+  },
+});
 
 const PENDING_INVITE_KEY = 'samitime.pending_invite_token';
 
@@ -643,6 +662,18 @@ async function hydrateAuthenticatedUser(session) {
     });
     await loadUserShifts(session, hhState.activeHousehold?.id || null, hhState.isSharedActive);
 
+    if (typeof window !== 'undefined') {
+      const doPreload = () => preloadSamiSprites();
+      if (typeof window.requestIdleCallback === 'function') {
+        window.requestIdleCallback(doPreload, { timeout: 1500 });
+      } else {
+        setTimeout(doPreload, 300);
+      }
+    }
+    if (!locked) {
+      samiController.triggerContextualEvent('app_enter');
+    }
+
     const pendingToken = capturePendingInviteFromUrl();
     if (pendingToken) {
       try {
@@ -714,21 +745,22 @@ function render(state) {
     return;
   }
 
+  const samiSnapshot = samiController.getSnapshot();
   let viewHtml = '';
   if (state.route === 'inicio') {
-    viewHtml = renderHomeView(state);
+    viewHtml = renderHomeView(state, samiSnapshot);
   } else if (state.route === 'turnos') {
     viewHtml = renderShiftsView(state, shiftsUiState);
   } else if (state.route === 'calendario') {
-    viewHtml = renderCalendarView(state, calendarUiState, shiftsUiState, exportUiState);
+    viewHtml = renderCalendarView(state, calendarUiState, shiftsUiState, exportUiState, samiSnapshot);
   } else if (state.route === 'visitas') {
     viewHtml = renderVisitsView(state, visitsUiState);
   } else if (state.route === 'actividades') {
     viewHtml = renderActivitiesView(state, activitiesUiState);
   } else if (state.route === 'configuracion') {
-    viewHtml = renderSettingsView(state, settingsUiState);
+    viewHtml = renderSettingsView(state, settingsUiState, samiSnapshot);
   } else {
-    viewHtml = renderHomeView(state);
+    viewHtml = renderHomeView(state, samiSnapshot);
   }
 
   root.innerHTML = `
@@ -750,8 +782,65 @@ function render(state) {
 function bindEvents() {
   document.querySelectorAll('[data-nav]').forEach((btn) => {
     btn.addEventListener('click', () => {
+      samiController.noteUserActivity();
       navigateTo(btn.getAttribute('data-nav'));
     });
+  });
+
+  document.querySelectorAll('[data-open-pending-visit]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const visitId = btn.getAttribute('data-open-pending-visit');
+      if (!visitId) return;
+      samiController.noteUserActivity();
+      visitsUiState = {
+        ...visitsUiState,
+        detailVisitId: visitId,
+        formMode: null,
+        formDraft: null,
+      };
+      navigateTo('visitas');
+    });
+  });
+
+  document.querySelectorAll('[data-sami-tap="true"]').forEach((el) => {
+    el.addEventListener('click', (e) => {
+      e.stopPropagation();
+      samiController.triggerManualReaction();
+    });
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        samiController.triggerManualReaction();
+      }
+    });
+  });
+
+  document.getElementById('btn-sami-toggle-anim')?.addEventListener('click', () => {
+    const cur = samiController.getSnapshot();
+    const next = samiController.updatePreferences({ animationsEnabled: !cur.userAnimationsSetting });
+    render(getState());
+    showToast(next.userAnimationsSetting ? 'Animaciones de Sami activadas.' : 'Animaciones de Sami pausadas.');
+  });
+
+  document.getElementById('btn-sami-hide')?.addEventListener('click', () => {
+    samiController.updatePreferences({ visible: false });
+    render(getState());
+  });
+
+  document.getElementById('btn-sami-show')?.addEventListener('click', () => {
+    samiController.updatePreferences({ visible: true });
+    samiController.triggerContextualEvent('app_enter');
+    render(getState());
+  });
+
+  document.getElementById('chk-sami-visible')?.addEventListener('change', (e) => {
+    samiController.updatePreferences({ visible: Boolean(e.currentTarget.checked) });
+    render(getState());
+  });
+
+  document.getElementById('chk-sami-animations')?.addEventListener('change', (e) => {
+    samiController.updatePreferences({ animationsEnabled: Boolean(e.currentTarget.checked) });
+    render(getState());
   });
 
   document.getElementById('btn-theme-toggle')?.addEventListener('click', () => {
@@ -1153,6 +1242,7 @@ function bindPatternLockEvents() {
         });
         resetInactivityLockTimer();
         showToast('SamiTime desbloqueado.');
+        samiController.triggerContextualEvent('app_enter');
       } else {
         lockUiState = {
           ...lockUiState,
@@ -1644,6 +1734,7 @@ function bindShiftsAndCalendarEvents() {
         },
       });
       showToast('Ciclo 6×2 guardado desde la fecha seleccionada en adelante.');
+      samiController.triggerContextualEvent('task_completed', { verified: true, isBusyOrModalOpen: hasActiveModalOrEditing() });
     } catch (err) {
       shiftsUiState = { ...shiftsUiState, busy: false };
       render(getState());
@@ -2337,6 +2428,7 @@ function bindVisitsEvents() {
         await acceptProposalDigital(getState().session, visit, versions);
         await refreshVisitsState();
         showToast('Visita confirmada digitalmente.');
+        samiController.triggerContextualEvent('visit_confirmed', { verified: true, isBusyOrModalOpen: false });
       } catch (err) {
         showToast(err.message, { variant: 'error' });
       }
@@ -2536,13 +2628,12 @@ function bindActivitiesEvents() {
 
   document.getElementById('form-school-config')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    if (!isCurrentUserOwner()) {
-      showToast('Solo el propietario puede modificar actividades escolares.', { variant: 'error' });
-      return;
-    }
     const { session } = getState();
     const householdId = getCurrentHouseholdId();
-    if (!session || !householdId) return;
+    if (!session || !householdId) {
+      showToast('Debes pertenecer a un hogar activo para gestionar actividades.', { variant: 'error' });
+      return;
+    }
 
     const form = new FormData(e.currentTarget);
     const weeklySchedule = WEEKDAYS.map((w) => ({
@@ -2614,13 +2705,12 @@ function bindActivitiesEvents() {
 
   document.getElementById('form-school-pickup')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    if (!isCurrentUserOwner()) {
-      showToast('Solo el propietario puede gestionar retiros escolares.', { variant: 'error' });
-      return;
-    }
     const { session } = getState();
     const householdId = getCurrentHouseholdId();
-    if (!session || !householdId) return;
+    if (!session || !householdId) {
+      showToast('Debes pertenecer a un hogar activo para gestionar retiros.', { variant: 'error' });
+      return;
+    }
 
     const form = new FormData(e.currentTarget);
     const isRecurring = Boolean(document.getElementById('pickup-is-recurring')?.checked);
@@ -2666,7 +2756,16 @@ function bindActivitiesEvents() {
     });
   });
 
-  // Fútbol y actividades deportivas
+  // Colegio, trabajos, estudio y fútbol
+  document.getElementById('btn-new-school-activity')?.addEventListener('click', () => {
+    activitiesUiState = {
+      ...activitiesUiState,
+      sportModalOpen: true,
+      sportDraft: { activity_type: 'school_work', is_recurring: false },
+    };
+    render(getState());
+  });
+
   document.getElementById('btn-new-training')?.addEventListener('click', () => {
     activitiesUiState = {
       ...activitiesUiState,
@@ -2714,13 +2813,12 @@ function bindActivitiesEvents() {
 
   document.getElementById('form-sport-activity')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    if (!isCurrentUserOwner()) {
-      showToast('Solo el propietario puede gestionar actividades deportivas.', { variant: 'error' });
-      return;
-    }
     const { session, activities } = getState();
     const householdId = getCurrentHouseholdId();
-    if (!session || !householdId) return;
+    if (!session || !householdId) {
+      showToast('Debes pertenecer a un hogar activo para guardar actividades.', { variant: 'error' });
+      return;
+    }
 
     const form = new FormData(e.currentTarget);
     const id = String(form.get('id') || '');
@@ -2751,7 +2849,8 @@ function bindActivitiesEvents() {
       });
       activitiesUiState = { ...activitiesUiState, busy: false, sportModalOpen: false, sportDraft: null };
       await refreshActivitiesState();
-      showToast('Actividad deportiva guardada.');
+      showToast('Actividad guardada y sincronizada.');
+      samiController.triggerContextualEvent('sports_registered', { verified: true, isBusyOrModalOpen: false });
     } catch (err) {
       activitiesUiState = { ...activitiesUiState, busy: false };
       render(getState());
@@ -2761,10 +2860,6 @@ function bindActivitiesEvents() {
 
   document.querySelectorAll('[data-suspend-sport]').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      if (!isCurrentUserOwner()) {
-        showToast('Solo el propietario puede suspender actividades deportivas.', { variant: 'error' });
-        return;
-      }
       const id = btn.getAttribute('data-suspend-sport');
       const activity = (getState().activities?.sportsActivities || []).find((a) => a.id === id);
       if (!activity) return;
@@ -2832,13 +2927,12 @@ function bindActivitiesEvents() {
 
   document.getElementById('form-activity-exception')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    if (!isCurrentUserOwner()) {
-      showToast('Solo el propietario puede registrar excepciones de actividades.', { variant: 'error' });
-      return;
-    }
     const { session } = getState();
     const householdId = getCurrentHouseholdId();
-    if (!session || !householdId) return;
+    if (!session || !householdId) {
+      showToast('Debes pertenecer a un hogar activo para guardar excepciones.', { variant: 'error' });
+      return;
+    }
 
     const form = new FormData(e.currentTarget);
     activitiesUiState = { ...activitiesUiState, busy: true };

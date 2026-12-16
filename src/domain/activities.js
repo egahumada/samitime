@@ -18,10 +18,21 @@ export const WEEKDAYS = [
 ];
 
 export const SPORTS_TYPES = {
-  training: { id: 'training', label: 'Entrenamiento' },
-  match: { id: 'match', label: 'Partido' },
-  special: { id: 'special', label: 'Actividad especial' },
+  training: { id: 'training', label: 'Entrenamiento', category: 'sport' },
+  match: { id: 'match', label: 'Partido', category: 'sport' },
+  school_work: { id: 'school_work', label: 'Trabajo escolar / Tarea', category: 'school' },
+  parent_meeting: { id: 'parent_meeting', label: 'Reunión de apoderados', category: 'school' },
+  study: { id: 'study', label: 'Estudio / Evaluación', category: 'school' },
+  school_event: { id: 'school_event', label: 'Actividad escolar', category: 'school' },
+  special: { id: 'special', label: 'Actividad especial', category: 'other' },
 };
+
+export const SCHOOL_ACTIVITY_TYPE_IDS = new Set([
+  'school_work',
+  'parent_meeting',
+  'study',
+  'school_event',
+]);
 
 export const PICKUP_BY_OPTIONS = ['Papá', 'Mamá', 'Otra persona'];
 
@@ -323,11 +334,16 @@ export function getUpcomingActivityPreview({
   return {
     schoolDays: upcoming.filter((e) => e.activity_type === 'school_schedule'),
     upcomingPickups: upcoming.filter((e) => e.activity_type === 'school_pickup'),
+    schoolActivities: upcoming.filter((e) => SCHOOL_ACTIVITY_TYPE_IDS.has(e.activity_type)),
     upcomingTrainings: upcoming.filter((e) => e.activity_type === 'training'),
     upcomingMatches: upcoming.filter((e) => e.activity_type === 'match' || e.activity_type === 'special'),
     conflicts: upcoming.filter((e) => Boolean(e.conflictWarning)),
     pastSports: past.filter(
-      (e) => e.activity_type === 'training' || e.activity_type === 'match' || e.activity_type === 'special'
+      (e) =>
+        e.activity_type === 'training' ||
+        e.activity_type === 'match' ||
+        e.activity_type === 'special' ||
+        SCHOOL_ACTIVITY_TYPE_IDS.has(e.activity_type)
     ),
   };
 }

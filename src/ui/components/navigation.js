@@ -81,11 +81,11 @@ export function renderTopBar(state) {
     'Perfil';
 
   const isOwner = state.isHouseholdOwner !== false;
-  const modeLabel = state.isSharedActive
+  const topModeLabel = state.isSharedActive
     ? isOwner
-      ? 'Modo compartido · Propietario'
-      : 'Modo compartido · Miembro'
-    : 'Modo individual';
+      ? 'Compartido · Dueño'
+      : 'Compartido · Miembro'
+    : 'Individual';
   const unreadCount = (state.notifications?.items || []).filter((n) => !n.read_at).length;
 
   return `
@@ -94,7 +94,7 @@ export function renderTopBar(state) {
         <div class="brand-emblem">${iconSvg('clock', 20)}</div>
         <div class="brand-title-wrap">
           <span class="brand-name">SamiTime</span>
-          <span class="brand-subtitle">${modeLabel}</span>
+          <span class="brand-subtitle">${topModeLabel}</span>
         </div>
       </div>
 
@@ -135,18 +135,18 @@ export function renderTopBar(state) {
           title="${isDark ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'}"
         >
           ${iconSvg(isDark ? 'sun' : 'moon', 18)}
-          <span>${isDark ? 'Claro' : 'Oscuro'}</span>
+          <span class="hide-xs">${isDark ? 'Claro' : 'Oscuro'}</span>
         </button>
 
         <button
           type="button"
-          class="icon-btn ${state.route === 'configuracion' ? 'active' : ''}"
+          class="icon-btn topbar-user-btn ${state.route === 'configuracion' ? 'active' : ''}"
           data-nav="configuracion"
           id="btn-open-settings"
           aria-label="Abrir perfil y configuración"
         >
           ${iconSvg('user', 18)}
-          <span>${escapeHtml(displayName)}</span>
+          <span class="topbar-user-name">${escapeHtml(displayName)}</span>
         </button>
       </div>
     </header>

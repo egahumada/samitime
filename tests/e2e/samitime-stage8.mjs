@@ -230,10 +230,23 @@ async function main() {
       document.querySelector('[data-view="inicio"]')?.innerText.includes('Modo compartido')
     );
 
+    // Interactive Sami reaction + preferences + direct shortcut to pending proposal from Home card
+    await pageMember.waitForSelector('[data-sami-tap="true"]');
+    await pageMember.click('[data-sami-tap="true"]');
+    await pageMember.waitForSelector('.sami-pop-bubble');
+    await pageMember.click('#btn-sami-toggle-anim');
+    await pageMember.waitForSelector('.sami-stage-box.is-static');
+    await pageMember.click('#btn-sami-toggle-anim');
+    await pageMember.click('#btn-sami-hide');
+    await pageMember.waitForSelector('#btn-sami-show');
+    await pageMember.click('#btn-sami-show');
+    await pageMember.waitForSelector('#btn-sami-pending-shortcut');
+    await pageMember.click('#btn-sami-pending-shortcut');
+    await pageMember.waitForSelector('#visit-detail-backdrop');
+    await pageMember.click('#btn-close-visit-detail');
+
     // Member simplified UI checks on mobile
     assert.equal(await pageMember.locator('.bottom-nav .nav-item').count(), 3);
-    await pageMember.click('.bottom-nav [data-nav="visitas"]');
-    await pageMember.waitForSelector('[data-view="visitas"]');
     assert.equal(await pageMember.locator('#btn-new-proposal').count(), 0);
     assert.ok((await pageMember.locator('#btn-new-external-visit').count()) >= 1);
 
@@ -295,6 +308,21 @@ async function main() {
       (d) => (document.querySelector(`[data-cal-date="${d}"]`)?.innerText || '').includes('Noche'),
       futureTramoDate
     );
+
+    // Member enters a shared school meeting/homework activity via Colegio y Fútbol
+    await pageMember.click('[data-view="calendario"] [data-nav="actividades"]');
+    await pageMember.waitForSelector('#btn-new-school-activity');
+    await pageMember.click('#btn-new-school-activity');
+    await pageMember.selectOption('#sport-type', 'parent_meeting');
+    await pageMember.fill('#sport-title', 'Reunión apoderados 4° Básico');
+    await pageMember.fill('#sport-date', addDays(todayStr, 6));
+    await pageMember.fill('#sport-start', '18:30');
+    await pageMember.fill('#sport-end', '19:30');
+    await pageMember.fill('#sport-location', 'Sala 4');
+    await pageMember.click('#form-sport-activity button[type="submit"]');
+    await pageMember.waitForSelector('#sport-modal-backdrop', { state: 'detached' });
+    const schoolSecText = await pageMember.textContent('#card-school-section');
+    assert.match(schoolSecText, /Reunión apoderados 4° Básico/);
 
     // Member sets up pattern -> locks -> tests logout from Lock Screen
     await pageMember.click('#btn-open-settings');
@@ -368,6 +396,34 @@ async function main() {
       () => document.documentElement.scrollWidth > document.documentElement.clientWidth
     );
     assert.equal(iphoneOverflow, false, 'iPhone WebKit view must have zero horizontal overflow');
+
+    // iPhone WebKit (390px) Calendar header, topbar & toolbar layout check (no cramped overlap or clipping)
+    await pageIphone.click('.bottom-nav [data-nav="calendario"]');
+    await pageIphone.waitForSelector('.calendar-grid');
+    const iphoneCalLayout = await pageIphone.evaluate(() => {
+      const brandMark = document.querySelector('.topbar .brand-mark')?.getBoundingClientRect();
+      const brandName = document.querySelector('.topbar .brand-name');
+      const actions = document.querySelector('.topbar .topbar-actions')?.getBoundingClientRect();
+      const h1 = document.querySelector('.page-header-row h1')?.getBoundingClientRect();
+      const pageActions = document.querySelector('.page-header-actions')?.getBoundingClientRect();
+      const center = document.querySelector('.calendar-toolbar-center')?.getBoundingClientRect();
+      const prev = document.getElementById('btn-cal-prev')?.getBoundingClientRect();
+      const next = document.getElementById('btn-cal-next')?.getBoundingClientRect();
+      return {
+        scrollOverflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+        brandTruncated: brandName ? brandName.scrollWidth > brandName.clientWidth + 1 : true,
+        topbarOverlap: brandMark && actions ? brandMark.right > actions.left + 1 : true,
+        headerActionsBelowTitle: h1 && pageActions ? pageActions.top >= h1.bottom - 1 : false,
+        toolbarPrevNextSameRow: prev && next ? Math.abs(prev.top - next.top) < 6 : false,
+        toolbarPrevBelowCenter: prev && center ? prev.top >= center.bottom - 1 : false,
+      };
+    });
+    assert.equal(iphoneCalLayout.scrollOverflow, false, 'iPhone WebKit Calendar must not overflow horizontally');
+    assert.equal(iphoneCalLayout.brandTruncated, false, 'SamiTime brand title must not truncate on iPhone 390px');
+    assert.equal(iphoneCalLayout.topbarOverlap, false, 'Topbar brand and actions must not overlap on iPhone 390px');
+    assert.equal(iphoneCalLayout.headerActionsBelowTitle, true, 'Calendar action buttons must stack cleanly below title on iPhone 390px');
+    assert.equal(iphoneCalLayout.toolbarPrevNextSameRow, true, 'Anterior & Siguiente buttons must sit on the same row on iPhone 390px');
+    assert.equal(iphoneCalLayout.toolbarPrevBelowCenter, true, 'Month title & Hoy must sit cleanly above Prev/Next on iPhone 390px');
 
     assert.deepEqual(ownerErrors, [], `Owner console/page errors: ${ownerErrors.join(' | ')}`);
     assert.deepEqual(memberErrors, [], `Member console/page errors: ${memberErrors.join(' | ')}`);

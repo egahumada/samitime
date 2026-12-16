@@ -131,7 +131,7 @@ test('Pre-Stage 8 Roles & Permissions: Owner (egahumada@gmail.com) vs Invited Me
       /row-level security/i
     );
 
-    // 3. Owner manages school & sports; Member CANNOT create/modify school or sports
+    // 3. Both Owner and active Member manage shared school & sports activities (isolated per household)
     await saveSchoolConfig(
       ownerSession,
       {
@@ -154,23 +154,21 @@ test('Pre-Stage 8 Roles & Permissions: Owner (egahumada@gmail.com) vs Invited Me
       },
       { config: cfg }
     );
-    await assert.rejects(
-      () =>
-        saveSportsActivity(
-          memberSession,
-          {
-            householdId: owner.householdId,
-            activityType: 'match',
-            title: 'Intento no autorizado',
-            activityDate: addDays(todayStr, 2),
-            startTime: '16:00',
-            endTime: '17:00',
-            location: 'Cancha',
-          },
-          { config: cfg }
-        ),
-      /propietario/i
+    const memberMeeting = await saveSportsActivity(
+      memberSession,
+      {
+        householdId: owner.householdId,
+        activityType: 'parent_meeting',
+        title: 'Reunión de apoderados 4° Básico',
+        activityDate: addDays(todayStr, 3),
+        startTime: '18:30',
+        endTime: '19:30',
+        location: 'Sala 4',
+      },
+      { config: cfg }
     );
+    assert.equal(memberMeeting.activity_type, 'parent_meeting');
+    assert.equal(memberMeeting.created_by, member.userId);
 
     // 4. Owner creates proposals & modifies pending proposals; Member can accept/reject ONLY (cannot create/modify/cancel)
     const prop1 = await createVisitProposal(
