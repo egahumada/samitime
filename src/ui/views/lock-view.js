@@ -1,5 +1,6 @@
 import { escapeHtml, iconSvg } from '../icons.js';
 import { renderPatternPad } from '../components/pattern-pad.js';
+import { renderSamiAvatar } from '../components/sami-companion.js';
 
 export function renderLockView(state, lockUiState = {}) {
   const isDark = state.theme === 'dark';
@@ -11,7 +12,11 @@ export function renderLockView(state, lockUiState = {}) {
   const email = state.session?.user?.email || '';
   const feedback = lockUiState.feedback || null;
   const busy = Boolean(lockUiState.busy);
-  const samiPose = feedback?.type === 'error' ? '/assets/character/pose-pointing.png' : '/assets/character/pose-ready.png';
+  const samiState = busy ? 'pensando' : feedback?.type === 'error' ? 'esperando' : 'saludo';
+  const lockReasonText =
+    lockUiState.reason === 'inactivity'
+      ? 'Se bloqueó automáticamente por inactividad para proteger tu agenda.'
+      : 'Dibuja tu patrón 3×3 para desbloquear tu agenda familiar.';
 
   return `
     <main class="auth-screen lock-screen-shell" id="app-lock-screen" data-view="lock">
@@ -36,8 +41,8 @@ export function renderLockView(state, lockUiState = {}) {
 
       <section class="card auth-card lock-screen-card" aria-labelledby="lock-screen-title">
         <div class="lock-user-banner">
-          <div class="lock-sami-avatar" aria-hidden="true">
-            <img src="${samiPose}" alt="Sami esperando tu patrón" class="sami-sprite-img sami-anim-float" />
+          <div class="lock-sami-avatar">
+            ${renderSamiAvatar({ stateKey: samiState, alt: 'Sami protegiendo tu sesión', size: 'sm' })}
           </div>
           <div>
             <span class="page-eyebrow">${iconSvg('shield', 14)} Sesión protegida</span>
@@ -49,7 +54,7 @@ export function renderLockView(state, lockUiState = {}) {
         </div>
 
         <p class="card-muted" style="margin:0;">
-          Dibuja tu patrón 3×3 para desbloquear tu agenda familiar o cambia de cuenta.
+          ${escapeHtml(lockReasonText)} Tu sesión de Supabase sigue segura.
         </p>
 
         <div

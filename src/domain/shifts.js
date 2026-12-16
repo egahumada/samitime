@@ -6,13 +6,16 @@ export const SHIFT_TYPES = {
 };
 
 export const EXCEPTION_KINDS = {
-  shift_change: { id: 'shift_change', label: 'Cambio de turno', isOff: false },
-  off: { id: 'off', label: 'Día libre', isOff: true },
+  replacement: { id: 'replacement', label: 'Reemplazo de compañero', isOff: false },
+  operational: { id: 'operational', label: 'Cambio operacional', isOff: false },
+  force_majeure: { id: 'force_majeure', label: 'Fuerza mayor', isOff: false },
+  schedule_change: { id: 'schedule_change', label: 'Cambio extraordinario de horario', isOff: false },
+  shift_change: { id: 'shift_change', label: 'Cambio extraordinario de turno', isOff: false },
+  off: { id: 'off', label: 'Día libre extraordinario', isOff: true },
   extra_work: { id: 'extra_work', label: 'Día adicional de trabajo', isOff: false },
   vacation: { id: 'vacation', label: 'Vacaciones', isOff: true },
   permit: { id: 'permit', label: 'Permiso', isOff: true },
   holiday: { id: 'holiday', label: 'Feriado', isOff: true },
-  schedule_change: { id: 'schedule_change', label: 'Horario excepcional', isOff: false },
 };
 
 const WEEKDAYS_SHORT = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
@@ -210,6 +213,36 @@ export function buildExceptionsMap(exceptions = []) {
   return map;
 }
 
+export function buildCorrectionsMap(corrections = []) {
+  const map = new Map();
+  for (const corr of corrections || []) {
+    if (corr?.correction_date) {
+      map.set(corr.correction_date, corr);
+    }
+  }
+  return map;
+}
+
+function normalizeCorrectionScheduled(corr) {
+  const shiftType = SHIFT_TYPES[corr.shift_type] ? corr.shift_type : 'custom';
+  const preset = SHIFT_TYPES[shiftType] || SHIFT_TYPES.morning;
+  const startTime = corr.start_time || preset.defaultStart;
+  const endTime = corr.end_time || preset.defaultEnd;
+  const label =
+    shiftType === 'custom'
+      ? String(corr.custom_label || '').trim() || 'Turno especial'
+      : preset.label;
+
+  return {
+    shiftType,
+    label,
+    startTime,
+    endTime,
+    crossesMidnight: isOvernightShift(startTime, endTime),
+    notes: corr.notes || '',
+  };
+}
+
 function normalizeExceptionEffective(ex) {
   const kindMeta = EXCEPTION_KINDS[ex.kind] || EXCEPTION_KINDS.shift_change;
   const shiftType = ex.shift_type || (kindMeta.isOff ? 'off' : 'custom');
@@ -238,7 +271,7 @@ function normalizeExceptionEffective(ex) {
   };
 }
 
-export function computeShiftForDate(dateStr, cycle, exceptionsMap = null) {
+export function computeShiftForDate(dateStr, cycle, exceptionsMap = null, correctionsMap = null) {
   if (!cycle?.start_date || !Array.isArray(cycle.pattern_days) || cycle.pattern_days.length !== 6) {
     return null;
   }
@@ -258,7 +291,7 @@ export function computeShiftForDate(dateStr, cycle, exceptionsMap = null) {
           endTime: '',
         };
 
-  const base = {
+  const cycleBase = {
     shiftType: baseRaw.shiftType || 'off',
     label: baseRaw.shiftType === 'off' ? 'Libre' : baseRaw.label || SHIFT_TYPES[baseRaw.shiftType]?.label || 'Turno',
     startTime: baseRaw.shiftType === 'off' ? '' : baseRaw.startTime || '',
@@ -267,6 +300,8 @@ export function computeShiftForDate(dateStr, cycle, exceptionsMap = null) {
       baseRaw.shiftType !== 'off' && isOvernightShift(baseRaw.startTime, baseRaw.endTime),
   };
 
+  const correction = correctionsMap?.get(dateStr) || null;
+  const base = correction ? normalizeCorrectionScheduled(correction) : cycleBase;
   const exception = exceptionsMap?.get(dateStr) || null;
   const effective = exception ? normalizeExceptionEffective(exception) : base;
 
@@ -275,17 +310,21 @@ export function computeShiftForDate(dateStr, cycle, exceptionsMap = null) {
     cycleDay,
     cycleNumber,
     isWorkDay: effective.shiftType !== 'off',
+    hasCorrection: Boolean(correction),
     hasException: Boolean(exception),
+    cycleBase,
     base,
     effective,
+    correction,
     exception,
   };
 }
 
-export function getShiftsSummary(todayStr, cycle, exceptions = []) {
+export function getShiftsSummary(todayStr, cycle, exceptions = [], corrections = []) {
   if (!cycle) return null;
   const exMap = exceptions instanceof Map ? exceptions : buildExceptionsMap(exceptions);
-  const today = computeShiftForDate(todayStr, cycle, exMap);
+  const corrMap = corrections instanceof Map ? corrections : buildCorrectionsMap(corrections);
+  const today = computeShiftForDate(todayStr, cycle, exMap, corrMap);
 
   let nextFree = null;
   let nextCycleDate = null;
@@ -294,7 +333,7 @@ export function getShiftsSummary(todayStr, cycle, exceptions = []) {
 
   for (let offset = 0; offset < 32; offset += 1) {
     const dateStr = addDays(todayStr, offset);
-    const info = computeShiftForDate(dateStr, cycle, exMap);
+    const info = computeShiftForDate(dateStr, cycle, exMap, corrMap);
 
     if (offset < 14) {
       upcomingDays.push(info);

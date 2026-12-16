@@ -10,14 +10,19 @@ export const INVITATION_STATUS_META = {
 
 export const SHIFT_SHARING_OPTIONS = [
   {
-    id: 'none',
-    label: 'Privado (oculto)',
-    desc: 'Tus turnos y disponibilidad laboral no se muestran a otros miembros.',
+    id: 'full_calendar',
+    label: 'Calendario compartido completo (Mañana, Tarde, Noche, Libres y horarios)',
+    desc: 'Permite que los miembros autorizados vean exactamente los mismos turnos y horarios en modo solo lectura.',
   },
   {
     id: 'availability_only',
     label: 'Solo disponibilidad (Disponible / No disponible)',
-    desc: 'Muestra únicamente si estás disponible o no disponible, sin horarios ni detalles del trabajo.',
+    desc: 'Muestra únicamente si estás disponible o no disponible, sin horarios ni tipo de turno.',
+  },
+  {
+    id: 'none',
+    label: 'Privado (oculto)',
+    desc: 'Tus turnos y disponibilidad laboral no se muestran a otros miembros.',
   },
 ];
 
@@ -109,6 +114,72 @@ export function normalizeAvailabilitySummaryToCalendarEvents(rows = []) {
         hasException: false,
         meta: {
           availabilityStatus: r.availability_status,
+        },
+      };
+    });
+}
+
+export function normalizeSharedCalendarShiftsToEvents(rows = []) {
+  return (rows || [])
+    .filter((r) => r?.shift_date && r?.shift_type)
+    .map((r) => {
+      const st = r.shift_type;
+      const isOff = st === 'off';
+      const isMaskedUnavailable = st === 'unavailable';
+
+      let colorClass = 'event-shift-custom';
+      let icon = 'shifts';
+      let filterCategory = 'shifts';
+      if (isOff) {
+        colorClass = 'event-free';
+        icon = 'leaf';
+        filterCategory = 'free';
+      } else if (isMaskedUnavailable) {
+        colorClass = 'event-visit-muted';
+        icon = 'clock';
+      } else if (st === 'morning') {
+        colorClass = 'event-shift-morning';
+        icon = 'sun';
+      } else if (st === 'afternoon') {
+        colorClass = 'event-shift-afternoon';
+        icon = 'sunset';
+      } else if (st === 'night') {
+        colorClass = 'event-shift-night';
+        icon = 'moon';
+      }
+
+      const timeText =
+        !r.is_work_day
+          ? 'Sin jornada laboral'
+          : isMaskedUnavailable || !r.start_time || !r.end_time
+          ? 'Día laboral autorizado'
+          : `${r.start_time}–${r.end_time}${r.crosses_midnight ? ' (+1 día)' : ''}`;
+
+      return {
+        id: `shared-shift:${r.shift_date}`,
+        source: 'shifts',
+        group: 'laboral',
+        filterCategory,
+        date: r.shift_date,
+        title: r.label || (isOff ? 'Libre' : 'Turno'),
+        shortLabel: r.label || (isOff ? 'Libre' : 'Turno'),
+        startTime: r.start_time || '',
+        endTime: r.end_time || '',
+        timeText,
+        crossesMidnight: Boolean(r.crosses_midnight),
+        colorClass,
+        icon,
+        hasCorrection: Boolean(r.has_correction),
+        hasException: Boolean(r.has_exception),
+        meta: {
+          readOnly: true,
+          cycleDay: r.cycle_day || null,
+          cycleNumber: r.cycle_number || null,
+          isWorkDay: Boolean(r.is_work_day),
+          shiftType: st,
+          hasCorrection: Boolean(r.has_correction),
+          exceptionKindLabel: r.exception_kind || '',
+          notes: r.notes || '',
         },
       };
     });

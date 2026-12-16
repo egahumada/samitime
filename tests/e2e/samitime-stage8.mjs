@@ -75,30 +75,61 @@ async function main() {
     await pageOwner.click('#form-login button[type="submit"]');
     await pageOwner.waitForSelector('[data-view="inicio"]');
 
-    // Verify Animated Sami sprite on home view
+    // Verify Animated Sami sprite & state attribute on home view
     const samiAnimClass = await pageOwner.getAttribute('#sami-character-slot img.sami-sprite-img', 'class');
-    assert.ok(samiAnimClass?.includes('sami-anim-'), 'Sami sprite must have animation class in Etapa 8');
+    assert.ok(samiAnimClass?.includes('sami-motion-'), 'Sami sprite must have smooth motion class');
+    const samiStateAttr = await pageOwner.getAttribute('#sami-character-slot [data-sami-state]', 'data-sami-state');
+    assert.ok(samiStateAttr, 'Sami stage must expose active semantic state');
 
-    // Verify Light -> Dark theme transition and contrast token application
+    // Verify Light -> Dark theme transition and new palette contrast tokens (#070D19 / #F4F7FB)
     await pageOwner.click('#btn-theme-toggle');
     await pageOwner.waitForFunction(() => document.documentElement.getAttribute('data-theme') === 'dark');
     await pageOwner.waitForFunction(
-      () => getComputedStyle(document.body).backgroundColor === 'rgb(16, 25, 21)'
+      () => getComputedStyle(document.body).backgroundColor === 'rgb(7, 13, 25)'
     );
     const darkBg = await pageOwner.evaluate(() => getComputedStyle(document.body).backgroundColor);
-    assert.equal(darkBg, 'rgb(16, 25, 21)');
+    assert.equal(darkBg, 'rgb(7, 13, 25)');
     await pageOwner.click('#btn-theme-toggle');
     await pageOwner.waitForFunction(() => document.documentElement.getAttribute('data-theme') === 'light');
     await pageOwner.waitForFunction(
-      () => getComputedStyle(document.body).backgroundColor === 'rgb(242, 238, 227)'
+      () => getComputedStyle(document.body).backgroundColor === 'rgb(244, 247, 251)'
     );
 
-    // Configure cycle, invite generic member, create proposal
+    // Configure 6x2 cycle & test Operation A (Scheduled Correction without Exception) + Operation B (Temporary Exception)
     await pageOwner.click('.sidebar-rail [data-nav="turnos"]');
     await pageOwner.waitForSelector('#form-cycle-config');
     await pageOwner.fill('#cycle-start-date', todayStr);
     await pageOwner.click('#form-cycle-config button[type="submit"]');
     await pageOwner.waitForSelector('#btn-edit-cycle');
+
+    const corrDate = addDays(todayStr, 2); // Base cycle Day 3 = Tarde -> Correct directly to Mañana
+    await pageOwner.click(`[data-open-correction="${corrDate}"]`);
+    await pageOwner.waitForSelector('#form-shift-correction');
+    await pageOwner.selectOption('#corr-shift-type', 'morning');
+    await pageOwner.fill('#corr-notes', 'Horario real corregido');
+    await pageOwner.click('#form-shift-correction button[type="submit"]');
+    await pageOwner.waitForSelector('#exception-modal-backdrop', { state: 'detached' });
+    await pageOwner.waitForFunction(
+      (d) => {
+        const txt = document.querySelector(`[data-shift-date="${d}"]`)?.innerText || '';
+        return txt.includes('Corregido') && txt.includes('Mañana') && !txt.includes('Excepción');
+      },
+      corrDate
+    );
+
+    // Verify Day 7 & 8 remain Libre (6x2 sequence preserved after scheduled correction)
+    const freeDayStr = addDays(todayStr, 6);
+    const freeRowText = await pageOwner.textContent(`[data-shift-date="${freeDayStr}"]`);
+    assert.match(freeRowText, /Libre/);
+
+    // Add a temporary exception on Day+4 (operational change)
+    const exDate = addDays(todayStr, 4);
+    await pageOwner.click(`[data-open-exception="${exDate}"]`);
+    await pageOwner.waitForSelector('#form-shift-exception');
+    await pageOwner.selectOption('#ex-kind', 'replacement');
+    await pageOwner.fill('#ex-notes', 'Reemplazo compañero');
+    await pageOwner.click('#form-shift-exception button[type="submit"]');
+    await pageOwner.waitForSelector('#exception-modal-backdrop', { state: 'detached' });
 
     await pageOwner.click('.sidebar-rail [data-nav="visitas"]');
     await pageOwner.click('#btn-new-proposal');
@@ -109,8 +140,8 @@ async function main() {
     await pageOwner.waitForSelector('#visit-form-backdrop', { state: 'detached' });
 
     await pageOwner.click('.sidebar-rail [data-nav="configuracion"]');
-    await pageOwner.selectOption('#select-shift-sharing', 'availability_only');
-    await pageOwner.click('#form-shift-privacy button[type="submit"]');
+    // Keep full_calendar (default for shared families) & invite generic member
+    assert.equal(await pageOwner.inputValue('#select-shift-sharing'), 'full_calendar');
     await pageOwner.click('#btn-mode-shared');
     await pageOwner.fill('#invite-email', 'familiar.etapa8@samitime.test');
     await pageOwner.click('#form-create-invitation button[type="submit"]');
@@ -118,19 +149,18 @@ async function main() {
     const inviteLink = await pageOwner.inputValue('#generated-invite-link');
     const inviteSearch = new URL(inviteLink).search;
 
-    // Setup 3x3 Pattern Lock from Settings
+    // Setup 3x3 Pattern Lock + configure inactivity timeout
     await pageOwner.click('#btn-open-pattern-setup');
     await pageOwner.waitForSelector('#setup-pattern-board');
-    // Step 1: draw L-shape pattern [0, 3, 6, 7, 8]
     await drawPatternNodes(pageOwner, 'setup-pattern', [0, 3, 6, 7, 8]);
     await pageOwner.click('#btn-setup-pattern-confirm');
-    // Step 2: confirm same pattern
     await pageOwner.waitForFunction(() =>
       document.getElementById('pattern-setup-title')?.textContent?.includes('Paso 2 de 2')
     );
     await drawPatternNodes(pageOwner, 'setup-pattern', [0, 3, 6, 7, 8]);
     await pageOwner.click('#btn-setup-pattern-confirm');
     await pageOwner.waitForSelector('#pattern-setup-backdrop', { state: 'detached' });
+    await pageOwner.selectOption('#select-pattern-inactivity', '2');
 
     // Lock manually via TopBar button
     await pageOwner.click('#btn-lock-app');
@@ -208,9 +238,24 @@ async function main() {
     await pageMember.click('button[data-submit-kind="external"]');
     await pageMember.waitForSelector('#visit-form-backdrop', { state: 'detached' });
 
-    // Member checks Calendar navigation & verifies zero horizontal overflow
+    // Member checks SAME calendar experience (Mañana / Tarde / Noche / Libre + visit indicator + read-only ficha) & zero overflow
     await pageMember.click('.bottom-nav [data-nav="calendario"]');
-    await pageMember.waitForSelector('#btn-cal-next');
+    await pageMember.waitForSelector('.calendar-grid');
+    const memberCalText = await pageMember.textContent('[data-view="calendario"]');
+    assert.match(memberCalText, /Mañana/);
+    assert.match(memberCalText, /Tarde/);
+    assert.match(memberCalText, /Noche/);
+    assert.match(memberCalText, /Libre/);
+    // Select visit day -> structured ficha shows shift, hours, visit status, pickup, dropoff & ZERO edit buttons
+    await pageMember.click(`[data-cal-date="${addDays(todayStr, 3)}"]`);
+    await pageMember.waitForSelector('#calendar-day-structured-ficha');
+    const fichaText = await pageMember.textContent('#calendar-day-structured-ficha');
+    assert.match(fichaText, /Confirmada/);
+    assert.match(fichaText, /10:30/);
+    assert.match(fichaText, /17:30/);
+    assert.equal(await pageMember.locator('[data-open-correction]').count(), 0);
+    assert.equal(await pageMember.locator('[data-open-exception]').count(), 0);
+
     await pageMember.click('#btn-cal-next');
     const androidOverflow = await pageMember.evaluate(
       () => document.documentElement.scrollWidth > document.documentElement.clientWidth

@@ -1,5 +1,5 @@
 import { getSupabaseConfig } from '../config.js';
-import { normalizePatternDays } from '../domain/shifts.js';
+import { SHIFT_TYPES, normalizePatternDays } from '../domain/shifts.js';
 import { logAuditEvent } from './supabase-db.js';
 
 async function shiftRestRequest(
@@ -222,6 +222,108 @@ export async function deleteShiftException(
       action: 'shift_exception.deleted',
       entityType: 'shift_exception',
       metadata: { exception_date: exceptionDate },
+    },
+    options
+  ).catch(() => {});
+
+  return true;
+}
+
+export async function getShiftCorrections(session, options = {}) {
+  const userId = session?.user?.id;
+  if (!userId) return [];
+
+  const rows = await shiftRestRequest(
+    `/shift_corrections?user_id=eq.${encodeURIComponent(userId)}&select=*&order=correction_date.asc`,
+    { method: 'GET', session, ...options }
+  );
+  return Array.isArray(rows) ? rows : [];
+}
+
+export async function upsertShiftCorrection(
+  session,
+  {
+    cycleId,
+    householdId = null,
+    correctionDate,
+    shiftType,
+    customLabel = '',
+    startTime = '',
+    endTime = '',
+    notes = '',
+  },
+  options = {}
+) {
+  const userId = session?.user?.id;
+  if (!userId) throw new Error('Sesión inválida.');
+  if (!cycleId) throw new Error('Configura primero tu ciclo 6×2 antes de corregir turnos.');
+  if (!correctionDate) throw new Error('Selecciona la fecha del turno a corregir.');
+  if (!shiftType || shiftType === 'off') {
+    throw new Error('Usa una excepción temporal si deseas marcar un día libre extraordinario.');
+  }
+
+  const preset = SHIFT_TYPES[shiftType] || SHIFT_TYPES.morning;
+  const payload = {
+    user_id: userId,
+    cycle_id: cycleId,
+    correction_date: correctionDate,
+    shift_type: SHIFT_TYPES[shiftType] ? shiftType : 'custom',
+    custom_label: shiftType === 'custom' ? String(customLabel || '').trim() : '',
+    start_time: String(startTime || preset.defaultStart).trim(),
+    end_time: String(endTime || preset.defaultEnd).trim(),
+    notes: String(notes || '').trim(),
+  };
+
+  const rows = await shiftRestRequest('/shift_corrections?on_conflict=user_id,correction_date', {
+    method: 'POST',
+    body: payload,
+    headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+    session,
+    ...options,
+  });
+
+  const saved = Array.isArray(rows) ? rows[0] || payload : payload;
+
+  await logAuditEvent(
+    session,
+    {
+      householdId,
+      action: 'shift_correction.saved',
+      entityType: 'shift_correction',
+      entityId: saved?.id || null,
+      metadata: { correction_date: correctionDate, shift_type: payload.shift_type },
+    },
+    options
+  ).catch(() => {});
+
+  return saved;
+}
+
+export async function deleteShiftCorrection(
+  session,
+  { correctionDate, householdId = null },
+  options = {}
+) {
+  const userId = session?.user?.id;
+  if (!userId) throw new Error('Sesión inválida.');
+
+  await shiftRestRequest(
+    `/shift_corrections?user_id=eq.${encodeURIComponent(userId)}&correction_date=eq.${encodeURIComponent(correctionDate)}`,
+    {
+      method: 'DELETE',
+      headers: { Prefer: 'return=minimal' },
+      session,
+      ...options,
+    }
+  );
+
+  await logAuditEvent(
+    session,
+    {
+      householdId,
+      action: 'shift_correction.deleted',
+      entityType: 'shift_correction',
+      metadata: { correction_date: correctionDate },
     },
     options
   ).catch(() => {});

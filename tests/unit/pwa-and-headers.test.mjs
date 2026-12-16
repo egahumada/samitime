@@ -20,8 +20,8 @@ function readPngSize(filePath) {
 test('PWA manifest, icons, service worker, and Cloudflare _headers are valid and secure', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8'));
   assert.equal(manifest.name, 'SamiTime');
-  assert.equal(manifest.theme_color, '#344C43');
-  assert.equal(manifest.background_color, '#F2EEE3');
+  assert.equal(manifest.theme_color, '#0B1528');
+  assert.equal(manifest.background_color, '#F4F7FB');
   assert.equal(manifest.display, 'standalone');
 
   assert.deepEqual(readPngSize(path.join(ROOT, 'icons/icon-180.png')), { width: 180, height: 180 });

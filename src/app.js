@@ -19,10 +19,13 @@ import {
   upsertMyProfile,
 } from './services/supabase-db.js';
 import {
+  deleteShiftCorrection,
   deleteShiftException,
   getActiveShiftCycle,
+  getShiftCorrections,
   getShiftExceptions,
   saveShiftCycle,
+  upsertShiftCorrection,
   upsertShiftException,
 } from './services/shifts-db.js';
 import {
@@ -73,6 +76,7 @@ import {
   createHouseholdInvitation,
   getHouseholdAccessOverview,
   getHouseholdAvailabilitySummary,
+  getHouseholdSharedCalendarShifts,
   lookupHouseholdInvitation,
   respondHouseholdInvitation,
   revokeHouseholdMember,
@@ -120,6 +124,7 @@ import {
   removePatternLock,
   savePatternLock,
   setPatternAutoLock,
+  setPatternInactivityMinutes,
   shouldLockOnBootstrap,
   validatePatternPoints,
   verifyPatternLock,
@@ -162,14 +167,21 @@ let shiftsUiState = {
   busy: false,
   draftStartDate: '',
   draftPattern: null,
+  editMode: 'exception',
   exceptionDate: null,
   existingException: null,
+  existingCorrection: null,
   formKind: null,
   formShiftType: null,
   formStartTime: null,
   formEndTime: null,
   formCustomLabel: null,
   formNotes: null,
+  corrShiftType: null,
+  corrStartTime: null,
+  corrEndTime: null,
+  corrCustomLabel: null,
+  corrNotes: null,
 };
 
 let calendarUiState = createDefaultCalendarUi();
@@ -223,7 +235,36 @@ let lockUiState = {
   busy: false,
   feedback: null,
   drawnPoints: [],
+  reason: 'manual',
 };
+
+let inactivityTimerId = null;
+
+function resetInactivityLockTimer() {
+  if (typeof window === 'undefined') return;
+  if (inactivityTimerId) {
+    clearTimeout(inactivityTimerId);
+    inactivityTimerId = null;
+  }
+  const st = getState();
+  const minutes = Number(st.appLock?.inactivityMinutes || 0);
+  if (!st.session || !st.appLock?.configured || st.appLock?.locked || minutes <= 0) {
+    return;
+  }
+  inactivityTimerId = setTimeout(() => {
+    const cur = getState();
+    const uid = cur.session?.user?.id;
+    if (!uid || !cur.appLock?.configured || cur.appLock?.locked) return;
+    markAppLocked(uid);
+    lockUiState = { busy: false, feedback: null, drawnPoints: [], reason: 'inactivity' };
+    setState({
+      appLock: {
+        ...getPatternLockStatus(uid),
+        locked: true,
+      },
+    });
+  }, minutes * 60 * 1000);
+}
 
 function getCurrentHouseholdId() {
   const st = getState();
@@ -282,8 +323,9 @@ async function loadUserShifts(session, householdId = null, isSharedActive = fals
     const todayStr = toLocalDateString();
     const startAvail = addDays(todayStr, -14);
     const endAvail = addDays(todayStr, 45);
-    const [cycle, exceptions, visitsData, activitiesData, accessData, availData] = await Promise.all([
+    const [cycle, corrections, exceptions, visitsData, activitiesData, accessData, sharedShiftsData, availData] = await Promise.all([
       getActiveShiftCycle(session),
+      getShiftCorrections(session).catch(() => []),
       getShiftExceptions(session),
       getVisitsWorkspaceData(session, { householdId }).catch(() => ({
         visits: [],
@@ -302,6 +344,13 @@ async function loadUserShifts(session, householdId = null, isSharedActive = fals
         invitations: [],
       })),
       isSharedActive
+        ? getHouseholdSharedCalendarShifts(session, {
+            householdId,
+            startDate: startAvail,
+            endDate: endAvail,
+          }).catch(() => [])
+        : Promise.resolve([]),
+      isSharedActive
         ? getHouseholdAvailabilitySummary(session, {
             householdId,
             startDate: startAvail,
@@ -313,6 +362,7 @@ async function loadUserShifts(session, householdId = null, isSharedActive = fals
       shifts: {
         loaded: true,
         cycle,
+        corrections,
         exceptions,
       },
       visits: {
@@ -342,6 +392,7 @@ async function loadUserShifts(session, householdId = null, isSharedActive = fals
         pickups: activitiesData.pickups || [],
         sportsActivities: activitiesData.sportsActivities || [],
         activityExceptions: activitiesData.activityExceptions || [],
+        sharedShifts: sharedShiftsData || [],
         availability: availData || [],
       },
     });
@@ -351,6 +402,7 @@ async function loadUserShifts(session, householdId = null, isSharedActive = fals
       shifts: {
         loaded: true,
         cycle: null,
+        corrections: [],
         exceptions: [],
       },
       visits: {
@@ -376,6 +428,7 @@ async function loadUserShifts(session, householdId = null, isSharedActive = fals
         loaded: true,
         visits: [],
         activities: [],
+        sharedShifts: [],
         availability: [],
       },
     });
@@ -468,19 +521,25 @@ async function refreshAvailabilityForVisibleRange() {
   const startDate = addDays(baseDate, -25);
   const endDate = addDays(baseDate, 35);
   try {
-    const availData = await getHouseholdAvailabilitySummary(session, {
-      householdId,
-      startDate,
-      endDate,
+    const [sharedShiftsData, availData] = await Promise.all([
+      getHouseholdSharedCalendarShifts(session, {
+        householdId,
+        startDate,
+        endDate,
+      }).catch(() => null),
+      getHouseholdAvailabilitySummary(session, {
+        householdId,
+        startDate,
+        endDate,
+      }).catch(() => null),
+    ]);
+    setState({
+      calendarSources: {
+        ...calendarSources,
+        sharedShifts: Array.isArray(sharedShiftsData) ? sharedShiftsData : calendarSources.sharedShifts || [],
+        availability: Array.isArray(availData) ? availData : calendarSources.availability || [],
+      },
     });
-    if (Array.isArray(availData)) {
-      setState({
-        calendarSources: {
-          ...calendarSources,
-          availability: availData,
-        },
-      });
-    }
   } catch {
     // Keep previously loaded availability
   }
@@ -900,14 +959,21 @@ function bindEvents() {
       busy: false,
       draftStartDate: '',
       draftPattern: null,
+      editMode: 'exception',
       exceptionDate: null,
       existingException: null,
+      existingCorrection: null,
       formKind: null,
       formShiftType: null,
       formStartTime: null,
       formEndTime: null,
       formCustomLabel: null,
       formNotes: null,
+      corrShiftType: null,
+      corrStartTime: null,
+      corrEndTime: null,
+      corrCustomLabel: null,
+      corrNotes: null,
     };
     calendarUiState = createDefaultCalendarUi();
     visitsUiState = {
@@ -954,7 +1020,12 @@ function bindEvents() {
       busy: false,
       feedback: null,
       drawnPoints: [],
+      reason: 'manual',
     };
+    if (inactivityTimerId) {
+      clearTimeout(inactivityTimerId);
+      inactivityTimerId = null;
+    }
     setState({
       session: null,
       profile: null,
@@ -966,12 +1037,12 @@ function bindEvents() {
       activeMode: 'individual',
       householdAccess: { loaded: false, members: [], invitations: [] },
       pendingInvite: null,
-      shifts: { loaded: false, cycle: null, exceptions: [] },
+      shifts: { loaded: false, cycle: null, corrections: [], exceptions: [] },
       visits: { loaded: false, items: [], versionsByVisit: {}, eventsByVisit: {}, actorNames: {} },
       activities: { loaded: false, school: null, pickups: [], sportsActivities: [], activityExceptions: [] },
-      calendarSources: { loaded: false, visits: [], activities: [], availability: [] },
+      calendarSources: { loaded: false, visits: [], activities: [], sharedShifts: [], availability: [] },
       notifications: { loaded: false, items: [], preferences: { ...DEFAULT_NOTIFICATION_PREFERENCES } },
-      appLock: { configured: false, locked: false, autoLockOnStart: false, failedAttempts: 0, lockedUntilMs: 0 },
+      appLock: { configured: false, locked: false, autoLockOnStart: false, inactivityMinutes: 0, failedAttempts: 0, lockedUntilMs: 0 },
       recoveryMode: false,
       route: 'inicio',
     });
@@ -1002,16 +1073,18 @@ function bindPatternLockEvents() {
       lockUiState = { ...lockUiState, busy: true, drawnPoints: pts };
       const result = await verifyPatternLock({ userId, points: pts });
       if (result.ok) {
-        lockUiState = { busy: false, feedback: null, drawnPoints: [] };
+        lockUiState = { busy: false, feedback: null, drawnPoints: [], reason: 'manual' };
         setState({
           appLock: {
             ...getPatternLockStatus(userId),
             locked: false,
           },
         });
+        resetInactivityLockTimer();
         showToast('SamiTime desbloqueado.');
       } else {
         lockUiState = {
+          ...lockUiState,
           busy: false,
           drawnPoints: [],
           feedback: { type: 'error', text: result.reason },
@@ -1123,6 +1196,28 @@ function bindPatternLockEvents() {
       },
     });
     showToast(status.autoLockOnStart ? 'Pedirá patrón al abrir SamiTime.' : 'Bloqueo automático al iniciar desactivado.');
+  });
+
+  document.getElementById('select-pattern-inactivity')?.addEventListener('change', (e) => {
+    const userId = getState().session?.user?.id;
+    if (!userId) return;
+    const mins = Number(e.currentTarget.value || 0);
+    const status = setPatternInactivityMinutes({
+      userId,
+      inactivityMinutes: mins,
+    });
+    setState({
+      appLock: {
+        ...status,
+        locked: false,
+      },
+    });
+    resetInactivityLockTimer();
+    showToast(
+      mins > 0
+        ? `Bloqueo por inactividad configurado a ${mins} minuto${mins === 1 ? '' : 's'}.`
+        : 'Bloqueo automático por inactividad desactivado.'
+    );
   });
 
   document.getElementById('btn-disable-pattern')?.addEventListener('click', () => {
@@ -1245,13 +1340,15 @@ function readCycleDraftFromForm() {
   return { startDate, pattern };
 }
 
-function openExceptionModalForDate(dateStr) {
+function openShiftModalForDate(dateStr, editMode = 'exception') {
   if (!isCurrentUserOwner()) {
     showToast('Solo el propietario puede modificar turnos laborales.', { variant: 'error' });
     return;
   }
   const exceptions = getState().shifts?.exceptions || [];
+  const corrections = getState().shifts?.corrections || [];
   const existing = exceptions.find((e) => e.exception_date === dateStr) || null;
+  const existingCorr = corrections.find((c) => c.correction_date === dateStr) || null;
   calendarUiState = {
     ...calendarUiState,
     activeEventId: null,
@@ -1259,29 +1356,51 @@ function openExceptionModalForDate(dateStr) {
   };
   shiftsUiState = {
     ...shiftsUiState,
+    editMode,
     exceptionDate: dateStr,
     existingException: existing,
-    formKind: existing?.kind || 'shift_change',
+    existingCorrection: existingCorr,
+    formKind: existing?.kind || 'replacement',
     formShiftType: existing?.shift_type && existing.shift_type !== 'off' ? existing.shift_type : 'morning',
     formStartTime: existing?.start_time || null,
     formEndTime: existing?.end_time || null,
     formCustomLabel: existing?.custom_label || '',
     formNotes: existing?.notes || '',
+    corrShiftType: existingCorr?.shift_type && existingCorr.shift_type !== 'off' ? existingCorr.shift_type : 'morning',
+    corrStartTime: existingCorr?.start_time || null,
+    corrEndTime: existingCorr?.end_time || null,
+    corrCustomLabel: existingCorr?.custom_label || '',
+    corrNotes: existingCorr?.notes || '',
   };
   render(getState());
+}
+
+function openExceptionModalForDate(dateStr) {
+  openShiftModalForDate(dateStr, 'exception');
+}
+
+function openCorrectionModalForDate(dateStr) {
+  openShiftModalForDate(dateStr, 'correction');
 }
 
 function closeExceptionModal() {
   shiftsUiState = {
     ...shiftsUiState,
+    editMode: 'exception',
     exceptionDate: null,
     existingException: null,
+    existingCorrection: null,
     formKind: null,
     formShiftType: null,
     formStartTime: null,
     formEndTime: null,
     formCustomLabel: null,
     formNotes: null,
+    corrShiftType: null,
+    corrStartTime: null,
+    corrEndTime: null,
+    corrCustomLabel: null,
+    corrNotes: null,
   };
   render(getState());
 }
@@ -1376,10 +1495,128 @@ function bindShiftsAndCalendarEvents() {
     }
   });
 
+  document.querySelectorAll('[data-open-correction]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      openCorrectionModalForDate(btn.getAttribute('data-open-correction'));
+    });
+  });
+
   document.querySelectorAll('[data-open-exception]').forEach((btn) => {
     btn.addEventListener('click', () => {
       openExceptionModalForDate(btn.getAttribute('data-open-exception'));
     });
+  });
+
+  document.querySelectorAll('[data-shift-edit-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (!isCurrentUserOwner()) return;
+      shiftsUiState = {
+        ...shiftsUiState,
+        editMode: btn.getAttribute('data-shift-edit-mode') === 'correction' ? 'correction' : 'exception',
+      };
+      render(getState());
+    });
+  });
+
+  document.getElementById('corr-shift-type')?.addEventListener('change', (e) => {
+    const nextType = e.currentTarget.value;
+    const preset = SHIFT_TYPES[nextType] || SHIFT_TYPES.morning;
+    shiftsUiState = {
+      ...shiftsUiState,
+      corrShiftType: nextType,
+      corrStartTime: preset.defaultStart,
+      corrEndTime: preset.defaultEnd,
+      corrNotes: document.getElementById('corr-notes')?.value ?? shiftsUiState.corrNotes,
+    };
+    render(getState());
+  });
+
+  document.getElementById('form-shift-correction')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!isCurrentUserOwner()) {
+      showToast('Solo el propietario puede corregir turnos programados.', { variant: 'error' });
+      return;
+    }
+    const { session, shifts } = getState();
+    if (!session || !shifts?.cycle?.id) return;
+
+    const form = new FormData(e.currentTarget);
+    const correctionDate = String(form.get('correctionDate') || '');
+    const shiftType = String(form.get('shiftType') || 'morning');
+    const startTime = String(form.get('startTime') || '');
+    const endTime = String(form.get('endTime') || '');
+    const customLabel = String(form.get('customLabel') || '');
+    const notes = String(form.get('notes') || '');
+
+    const check = validateTimePair(startTime, endTime);
+    if (!check.valid) {
+      showToast(check.reason, { variant: 'error' });
+      return;
+    }
+
+    shiftsUiState = { ...shiftsUiState, busy: true };
+    render(getState());
+
+    try {
+      await upsertShiftCorrection(session, {
+        cycleId: shifts.cycle.id,
+        householdId: getCurrentHouseholdId(),
+        correctionDate,
+        shiftType,
+        customLabel,
+        startTime,
+        endTime,
+        notes,
+      });
+      const corrections = await getShiftCorrections(session);
+      shiftsUiState = { ...shiftsUiState, busy: false };
+      setState({
+        shifts: {
+          ...getState().shifts,
+          corrections,
+        },
+      });
+      closeExceptionModal();
+      showToast('Turno programado corregido sin crear excepción.');
+    } catch (err) {
+      shiftsUiState = { ...shiftsUiState, busy: false };
+      render(getState());
+      showToast(err.message || 'No se pudo guardar la corrección.', { variant: 'error' });
+    }
+  });
+
+  document.getElementById('btn-delete-correction')?.addEventListener('click', async (e) => {
+    if (!isCurrentUserOwner()) {
+      showToast('Solo el propietario puede restaurar turnos.', { variant: 'error' });
+      return;
+    }
+    const correctionDate = e.currentTarget.getAttribute('data-correction-date');
+    const { session } = getState();
+    if (!session || !correctionDate) return;
+
+    shiftsUiState = { ...shiftsUiState, busy: true };
+    render(getState());
+
+    try {
+      await deleteShiftCorrection(session, {
+        correctionDate,
+        householdId: getCurrentHouseholdId(),
+      });
+      const corrections = await getShiftCorrections(session);
+      shiftsUiState = { ...shiftsUiState, busy: false };
+      setState({
+        shifts: {
+          ...getState().shifts,
+          corrections,
+        },
+      });
+      closeExceptionModal();
+      showToast('Se restauró el turno original del ciclo 6×2.');
+    } catch (err) {
+      shiftsUiState = { ...shiftsUiState, busy: false };
+      render(getState());
+      showToast(err.message || 'No se pudo restaurar el turno.', { variant: 'error' });
+    }
   });
 
   document.getElementById('btn-new-exception-picker')?.addEventListener('click', () => {
@@ -3003,12 +3240,19 @@ async function bootstrap() {
         setState({ route: getRouteFromHash() });
       }
     });
+    const touchInactivity = () => resetInactivityLockTimer();
+    window.addEventListener('pointerdown', touchInactivity, { passive: true });
+    window.addEventListener('keydown', touchInactivity, { passive: true });
+    window.addEventListener('touchstart', touchInactivity, { passive: true });
   }
+
+  resetInactivityLockTimer();
 
   if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && getState().session?.access_token) {
         refreshNotificationsState();
+        resetInactivityLockTimer();
       }
     });
   }

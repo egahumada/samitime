@@ -36,7 +36,12 @@ export function renderSidebar(state) {
     `
   ).join('');
 
-  const modeLabel = state.isSharedActive ? 'Modo compartido' : 'Modo individual';
+  const isOwner = state.isHouseholdOwner !== false;
+  const modeLabel = state.isSharedActive
+    ? isOwner
+      ? 'Modo compartido · Propietario'
+      : 'Modo compartido · Miembro'
+    : 'Modo individual';
 
   return `
     <aside class="sidebar-rail" aria-label="Menú principal">
@@ -75,7 +80,12 @@ export function renderTopBar(state) {
     state.session?.user?.email?.split('@')[0] ||
     'Perfil';
 
-  const modeLabel = state.isSharedActive ? 'Modo compartido' : 'Modo individual';
+  const isOwner = state.isHouseholdOwner !== false;
+  const modeLabel = state.isSharedActive
+    ? isOwner
+      ? 'Modo compartido · Propietario'
+      : 'Modo compartido · Miembro'
+    : 'Modo individual';
   const unreadCount = (state.notifications?.items || []).filter((n) => !n.read_at).length;
 
   return `

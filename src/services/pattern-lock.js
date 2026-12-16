@@ -170,6 +170,7 @@ export function getPatternLockStatus(userId) {
       configured: false,
       userId: userId || null,
       autoLockOnStart: false,
+      inactivityMinutes: 0,
       failedAttempts: 0,
       lockedUntilMs: 0,
     };
@@ -178,23 +179,26 @@ export function getPatternLockStatus(userId) {
     configured: true,
     userId,
     autoLockOnStart: Boolean(record.autoLockOnStart),
+    inactivityMinutes: Number.isFinite(Number(record.inactivityMinutes)) ? Number(record.inactivityMinutes) : 5,
     failedAttempts: Number(record.failedAttempts || 0),
     lockedUntilMs: Number(record.lockedUntilMs || 0),
   };
 }
 
-export async function savePatternLock({ userId, points, autoLockOnStart = true }) {
+export async function savePatternLock({ userId, points, autoLockOnStart = true, inactivityMinutes = 5 }) {
   if (!userId) throw new Error('Usuario requerido para configurar el patrón.');
   const check = validatePatternPoints(points);
   if (!check.valid) throw new Error(check.reason);
 
   const salt = randomSaltHex(16);
   const hash = await hashPattern(userId, salt, check.points);
+  const safeMinutes = Math.max(0, Math.min(60, Number(inactivityMinutes ?? 5) || 0));
   const record = {
     v: 1,
     salt,
     hash,
     autoLockOnStart: Boolean(autoLockOnStart),
+    inactivityMinutes: safeMinutes,
     failedAttempts: 0,
     lockedUntilMs: 0,
     updatedAt: new Date().toISOString(),
@@ -210,6 +214,18 @@ export function setPatternAutoLock({ userId, autoLockOnStart }) {
   writeStorage(userId, {
     ...record,
     autoLockOnStart: Boolean(autoLockOnStart),
+    updatedAt: new Date().toISOString(),
+  });
+  return getPatternLockStatus(userId);
+}
+
+export function setPatternInactivityMinutes({ userId, inactivityMinutes }) {
+  const record = readStorage(userId);
+  if (!record) return getPatternLockStatus(userId);
+  const safeMinutes = Math.max(0, Math.min(60, Number(inactivityMinutes || 0)));
+  writeStorage(userId, {
+    ...record,
+    inactivityMinutes: safeMinutes,
     updatedAt: new Date().toISOString(),
   });
   return getPatternLockStatus(userId);

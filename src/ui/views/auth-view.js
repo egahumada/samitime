@@ -1,11 +1,19 @@
 import { getSupabaseConfig } from '../../config.js';
 import { escapeHtml, iconSvg } from '../icons.js';
+import { renderSamiAvatar } from '../components/sami-companion.js';
 
 export function renderAuthView(state, authUi = {}) {
   const mode = state.recoveryMode ? 'update-password' : authUi.mode || 'login';
   const isDark = state.theme === 'dark';
   const cfg = getSupabaseConfig();
   const feedback = authUi.feedback || null;
+  const samiStateKey = authUi.busy
+    ? 'pensando'
+    : feedback?.type === 'error'
+    ? 'esperando'
+    : mode === 'signup'
+    ? 'felicidad'
+    : 'saludo';
 
   const formContent =
     mode === 'update-password'
@@ -171,14 +179,14 @@ export function renderAuthView(state, authUi = {}) {
 
       <section class="card auth-card" aria-label="Acceso a SamiTime">
         <div class="auth-sami-banner">
-          <div class="auth-sami-avatar" aria-hidden="true">
-            <img src="/assets/character/pose-ready.png" alt="Sami" class="sami-sprite-img sami-anim-float" />
+          <div class="auth-sami-avatar">
+            ${renderSamiAvatar({ stateKey: samiStateKey, alt: 'Sami te da la bienvenida', size: 'sm' })}
           </div>
           <div class="page-header" style="gap:4px;">
             <span class="page-eyebrow">${iconSvg('shield', 15)} Acceso seguro Supabase</span>
             <h1 class="page-title">Bienvenido a SamiTime</h1>
             <p class="page-lead">
-              Inicia sesión o crea tu espacio personal en modo individual.
+              Organiza turnos, visitas y actividades en un solo lugar.
             </p>
           </div>
         </div>

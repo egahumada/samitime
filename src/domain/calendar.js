@@ -1,5 +1,6 @@
 import {
   addDays,
+  buildCorrectionsMap,
   buildExceptionsMap,
   computeShiftForDate,
   formatDateShort,
@@ -9,7 +10,10 @@ import {
   toLocalDateString,
 } from './shifts.js';
 import { expandActivitiesForDates } from './activities.js';
-import { normalizeAvailabilitySummaryToCalendarEvents } from './household.js';
+import {
+  normalizeAvailabilitySummaryToCalendarEvents,
+  normalizeSharedCalendarShiftsToEvents,
+} from './household.js';
 
 export const CALENDAR_FILTER_KEYS = ['shifts', 'free', 'visits', 'school', 'soccer', 'other'];
 
@@ -63,11 +67,11 @@ export function formatWeekRangeTitle(anchorDateStr) {
   return `${formatDateShort(week[0].date)} – ${formatDateShort(week[6].date)}`;
 }
 
-export function findNextWorkShift(fromDateStr, cycle, exceptionsMap) {
+export function findNextWorkShift(fromDateStr, cycle, exceptionsMap, correctionsMap = null) {
   if (!cycle) return null;
   for (let offset = 1; offset <= 16; offset += 1) {
     const dateStr = addDays(fromDateStr, offset);
-    const info = computeShiftForDate(dateStr, cycle, exceptionsMap);
+    const info = computeShiftForDate(dateStr, cycle, exceptionsMap, correctionsMap);
     if (info?.isWorkDay) {
       return info;
     }
@@ -117,9 +121,9 @@ function getShiftEventVisual(shiftInfo) {
   };
 }
 
-export function buildShiftCalendarEvent(dateStr, cycle, exceptionsMap) {
+export function buildShiftCalendarEvent(dateStr, cycle, exceptionsMap, correctionsMap = null) {
   if (!cycle) return null;
-  const info = computeShiftForDate(dateStr, cycle, exceptionsMap);
+  const info = computeShiftForDate(dateStr, cycle, exceptionsMap, correctionsMap);
   if (!info) return null;
 
   const visual = getShiftEventVisual(info);
@@ -128,7 +132,7 @@ export function buildShiftCalendarEvent(dateStr, cycle, exceptionsMap) {
     info.effective.endTime,
     info.effective.shiftType
   );
-  const nextWorkShift = !info.isWorkDay ? findNextWorkShift(dateStr, cycle, exceptionsMap) : null;
+  const nextWorkShift = !info.isWorkDay ? findNextWorkShift(dateStr, cycle, exceptionsMap, correctionsMap) : null;
 
   return {
     id: `shift:${dateStr}`,
@@ -144,15 +148,18 @@ export function buildShiftCalendarEvent(dateStr, cycle, exceptionsMap) {
     crossesMidnight: Boolean(info.effective.crossesMidnight),
     colorClass: visual.colorClass,
     icon: visual.icon,
+    hasCorrection: Boolean(info.hasCorrection),
     hasException: info.hasException,
     meta: {
       cycleDay: info.cycleDay,
       cycleNumber: info.cycleNumber,
       isWorkDay: info.isWorkDay,
       shiftType: info.effective.shiftType,
+      hasCorrection: Boolean(info.hasCorrection),
       baseLabel: info.base.label,
+      cycleBaseLabel: info.cycleBase?.label || info.base.label,
       exceptionKindLabel: info.effective.exceptionKindLabel || '',
-      notes: info.effective.notes || '',
+      notes: info.effective.notes || info.base?.notes || '',
       nextWorkShift,
     },
   };
@@ -275,27 +282,34 @@ export function getCalendarEventsForDates(
   {
     cycle = null,
     exceptions = [],
+    corrections = [],
     visits = [],
     activities = [],
     school = null,
     pickups = [],
     sportsActivities = [],
     activityExceptions = [],
+    sharedShifts = [],
     availability = [],
     filters = DEFAULT_CALENDAR_FILTERS,
   } = {}
 ) {
   const exMap = exceptions instanceof Map ? exceptions : buildExceptionsMap(exceptions);
+  const corrMap = corrections instanceof Map ? corrections : buildCorrectionsMap(corrections);
   const dateSet = new Set(dates);
   const all = [];
 
   for (const dateStr of dateSet) {
-    const shiftEv = buildShiftCalendarEvent(dateStr, cycle, exMap);
+    const shiftEv = buildShiftCalendarEvent(dateStr, cycle, exMap, corrMap);
     if (shiftEv) all.push(shiftEv);
   }
 
-  // Solo si el usuario no tiene su propio ciclo privado en esa fecha, muestra resumen de disponibilidad autorizado
-  if (!cycle && Array.isArray(availability) && availability.length > 0) {
+  // Solo si el usuario no tiene su propio ciclo privado, muestra turnos compartidos autorizados o disponibilidad
+  if (!cycle && Array.isArray(sharedShifts) && sharedShifts.length > 0) {
+    for (const shEv of normalizeSharedCalendarShiftsToEvents(sharedShifts)) {
+      if (dateSet.has(shEv.date)) all.push(shEv);
+    }
+  } else if (!cycle && Array.isArray(availability) && availability.length > 0) {
     for (const avEv of normalizeAvailabilitySummaryToCalendarEvents(availability)) {
       if (dateSet.has(avEv.date)) all.push(avEv);
     }

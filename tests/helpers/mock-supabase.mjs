@@ -21,6 +21,7 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
     invitations: [],
     audit_logs: [],
     shift_cycles: [],
+    shift_corrections: [],
     shift_exceptions: [],
     visits: [],
     visit_versions: [],
@@ -482,6 +483,7 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
           }
           const row = {
             id: crypto.randomUUID(),
+            shift_sharing_mode: body.shift_sharing_mode || 'full_calendar',
             created_at: new Date().toISOString(),
             updated_at: new Date().toISOString(),
             ...body,
@@ -509,6 +511,50 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
           }
           const eqId = url.searchParams.get('id')?.replace(/^eq\./, '');
           db.shift_cycles = db.shift_cycles.filter((c) => !(c.id === eqId && c.user_id === uid));
+          sendJson(res, 204, {});
+          return;
+        }
+      }
+
+      if (table === 'shift_corrections') {
+        if (req.method === 'GET') {
+          const eqUser = url.searchParams.get('user_id')?.replace(/^eq\./, '');
+          const rows = db.shift_corrections.filter(
+            (c) => c.user_id === uid && (!eqUser || c.user_id === eqUser)
+          );
+          sendJson(res, 200, rows);
+          return;
+        }
+        if (req.method === 'POST') {
+          const body = await readBody(req);
+          const ownsCycle = db.shift_cycles.some((c) => c.id === body.cycle_id && c.user_id === uid);
+          if (body.user_id !== uid || !ownsCycle || !canManagePersonalShifts(uid)) {
+            sendJson(res, 403, { message: 'new row violates row-level security policy for table "shift_corrections"' });
+            return;
+          }
+          const idx = db.shift_corrections.findIndex(
+            (c) => c.user_id === uid && c.correction_date === body.correction_date
+          );
+          const row = {
+            id: idx >= 0 ? db.shift_corrections[idx].id : crypto.randomUUID(),
+            created_at: idx >= 0 ? db.shift_corrections[idx].created_at : new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+            ...body,
+          };
+          if (idx >= 0) db.shift_corrections[idx] = row;
+          else db.shift_corrections.push(row);
+          sendJson(res, 200, [row]);
+          return;
+        }
+        if (req.method === 'DELETE') {
+          if (!canManagePersonalShifts(uid)) {
+            sendJson(res, 403, { message: 'Solo el propietario puede eliminar correcciones.' });
+            return;
+          }
+          const eqDate = url.searchParams.get('correction_date')?.replace(/^eq\./, '');
+          db.shift_corrections = db.shift_corrections.filter(
+            (c) => !(c.user_id === uid && (!eqDate || c.correction_date === eqDate))
+          );
           sendJson(res, 204, {});
           return;
         }
@@ -760,6 +806,7 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
           }
           const row = {
             id: crypto.randomUUID(),
+            shift_sharing_mode: body.shift_sharing_mode || 'full_calendar',
             created_at: new Date().toISOString(),
             updated_at: new Date().toISOString(),
             ...body,
@@ -799,6 +846,7 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
           }
           const row = {
             id: crypto.randomUUID(),
+            shift_sharing_mode: body.shift_sharing_mode || 'full_calendar',
             created_at: new Date().toISOString(),
             updated_at: new Date().toISOString(),
             ...body,
@@ -988,6 +1036,11 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
         }
         const profOwner = db.profiles.find((p) => p.id === hh?.owner_id);
         if (profOwner) profOwner.active_mode = 'family';
+        for (const c of db.shift_cycles) {
+          if (c.user_id === hh?.owner_id && c.is_active && (!c.shift_sharing_mode || c.shift_sharing_mode === 'none')) {
+            c.shift_sharing_mode = 'full_calendar';
+          }
+        }
         sendJson(res, 200, { status: 'accepted', household_id: inv.household_id });
         return;
       }
@@ -1088,6 +1141,107 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
           const ex = db.shift_exceptions.find((e) => e.user_id === hh.owner_id && e.exception_date === dStr);
           const isAvail = ex ? ex.shift_type === 'off' : cDay >= 7;
           out.push({ availability_date: dStr, availability_status: isAvail ? 'available' : 'unavailable' });
+        }
+        sendJson(res, 200, out);
+        return;
+      }
+
+      if (table === 'rpc/get_household_shared_calendar_shifts' && req.method === 'POST') {
+        const body = await readBody(req);
+        if (!isHouseholdMember(body.p_household_id, uid)) {
+          sendJson(res, 403, { message: 'No perteneces a este hogar.' });
+          return;
+        }
+        const hh = db.households.find((h) => h.id === body.p_household_id);
+        const cycle = db.shift_cycles.find((c) => c.user_id === hh?.owner_id && c.is_active);
+        const mode = cycle?.shift_sharing_mode || 'full_calendar';
+        if (!cycle || hh?.kind !== 'family' || mode === 'none') {
+          sendJson(res, 200, []);
+          return;
+        }
+        const labels = { morning: 'Mañana', afternoon: 'Tarde', night: 'Noche', off: 'Libre' };
+        const out = [];
+        const startMs = Date.parse(`${body.p_start_date}T00:00:00Z`);
+        const endMs = Date.parse(`${body.p_end_date}T00:00:00Z`);
+        const baseMs = Date.parse(`${cycle.start_date}T00:00:00Z`);
+        for (let cur = startMs; cur <= endMs && out.length < 62; cur += 86400000) {
+          const dStr = new Date(cur).toISOString().slice(0, 10);
+          const diff = Math.round((cur - baseMs) / 86400000);
+          const cDay = (((diff % 8) + 8) % 8) + 1;
+          const cNum = Math.floor(diff / 8) + 1;
+          let st = cDay <= 6 ? cycle.pattern_days[cDay - 1]?.shiftType || 'morning' : 'off';
+          let lbl = st === 'custom' ? cycle.pattern_days[cDay - 1]?.label || 'Turno especial' : labels[st] || 'Turno';
+          let startT = st === 'off' ? '' : cycle.pattern_days[cDay - 1]?.startTime || '';
+          let endT = st === 'off' ? '' : cycle.pattern_days[cDay - 1]?.endTime || '';
+          let notes = '';
+          let hasCorr = false;
+          let hasEx = false;
+          let exKind = null;
+
+          const corr = db.shift_corrections.find((c) => c.user_id === hh.owner_id && c.correction_date === dStr);
+          if (corr) {
+            hasCorr = true;
+            st = corr.shift_type;
+            lbl = st === 'custom' ? corr.custom_label || 'Turno especial' : labels[st] || 'Turno';
+            startT = corr.start_time || '';
+            endT = corr.end_time || '';
+            notes = corr.notes || '';
+          }
+
+          const ex = db.shift_exceptions.find((e) => e.user_id === hh.owner_id && e.exception_date === dStr);
+          if (ex) {
+            hasEx = true;
+            exKind = ex.kind;
+            st = ex.shift_type;
+            lbl =
+              ex.kind === 'vacation'
+                ? 'Vacaciones'
+                : ex.kind === 'permit'
+                ? 'Permiso'
+                : ex.kind === 'holiday'
+                ? 'Feriado'
+                : st === 'custom'
+                ? ex.custom_label || 'Turno especial'
+                : labels[st] || 'Libre';
+            startT = st === 'off' ? '' : ex.start_time || '';
+            endT = st === 'off' ? '' : ex.end_time || '';
+            notes = ex.notes || notes;
+          }
+
+          const isWork = st !== 'off';
+          if (mode === 'availability_only') {
+            out.push({
+              shift_date: dStr,
+              cycle_day: cDay,
+              cycle_number: cNum,
+              is_work_day: isWork,
+              shift_type: isWork ? 'unavailable' : 'off',
+              label: isWork ? 'Día laboral' : 'Día libre',
+              start_time: '',
+              end_time: '',
+              crosses_midnight: false,
+              has_correction: false,
+              has_exception: false,
+              exception_kind: null,
+              notes: '',
+            });
+          } else {
+            out.push({
+              shift_date: dStr,
+              cycle_day: cDay,
+              cycle_number: cNum,
+              is_work_day: isWork,
+              shift_type: st,
+              label: lbl,
+              start_time: startT,
+              end_time: endT,
+              crosses_midnight: isWork && Boolean(startT && endT && endT < startT),
+              has_correction: hasCorr,
+              has_exception: hasEx,
+              exception_kind: exKind,
+              notes,
+            });
+          }
         }
         sendJson(res, 200, out);
         return;

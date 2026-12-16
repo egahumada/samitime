@@ -84,7 +84,7 @@ export function renderSettingsView(state, settingsUi = {}) {
   const pendingInvitations = invitations.filter((i) => i.status === 'pending');
 
   const activeCycle = state.shifts?.cycle || null;
-  const currentSharingMode = activeCycle?.shift_sharing_mode || 'none';
+  const currentSharingMode = activeCycle?.shift_sharing_mode || 'full_calendar';
   const wantsSharedFlow = isSharedActive || settingsUi.selectedMode === 'family' || pendingInvitations.length > 0;
   const notifPrefs = normalizeNotificationPreferences(state.notifications?.preferences);
   const notifSupport = detectBrowserNotificationSupport();
@@ -307,11 +307,20 @@ export function renderSettingsView(state, settingsUi = {}) {
           ? `
             <article class="card" id="card-shift-privacy">
               <div class="card-header">
-                <h2 class="card-title">Privacidad de tus turnos laborales</h2>
-                <span class="ev-pill event-shift-morning">${iconSvg('shield', 14)} Privado</span>
+                <h2 class="card-title">Visibilidad del calendario compartido</h2>
+                <span class="ev-pill event-shift-morning">
+                  ${iconSvg('shield', 14)}
+                  ${
+                    currentSharingMode === 'full_calendar'
+                      ? 'Calendario completo'
+                      : currentSharingMode === 'availability_only'
+                      ? 'Solo disponibilidad'
+                      : 'Privado'
+                  }
+                </span>
               </div>
               <p class="card-muted">
-                Tus horarios laborales detallados (horas, turnos de noche y notas personales) nunca se comparten con otros miembros del hogar.
+                Controla cómo visualizan tus turnos los miembros autorizados del grupo familiar. Aunque vean el calendario completo, nunca pueden editar ni crear turnos.
               </p>
               ${
                 activeCycle
@@ -580,6 +589,15 @@ export function renderSettingsView(state, settingsUi = {}) {
                   <span>Pedir patrón al abrir SamiTime en este dispositivo</span>
                   <input type="checkbox" id="chk-pattern-autolock" ${state.appLock.autoLockOnStart ? 'checked' : ''} />
                 </label>
+                <div class="field">
+                  <label class="field-label" for="select-pattern-inactivity">Bloqueo automático por inactividad</label>
+                  <select class="field-input" id="select-pattern-inactivity">
+                    <option value="0" ${Number(state.appLock.inactivityMinutes || 0) === 0 ? 'selected' : ''}>Desactivado</option>
+                    <option value="2" ${Number(state.appLock.inactivityMinutes) === 2 ? 'selected' : ''}>Después de 2 minutos</option>
+                    <option value="5" ${Number(state.appLock.inactivityMinutes) === 5 ? 'selected' : ''}>Después de 5 minutos</option>
+                    <option value="15" ${Number(state.appLock.inactivityMinutes) === 15 ? 'selected' : ''}>Después de 15 minutos</option>
+                  </select>
+                </div>
                 <div style="display:flex;gap:10px;flex-wrap:wrap;">
                   <button type="button" id="btn-lock-now" class="btn btn-primary">
                     ${iconSvg('lock', 18)}
@@ -602,11 +620,22 @@ export function renderSettingsView(state, settingsUi = {}) {
           }
         </article>
 
-        <article class="card">
-          <h2 class="card-title">Seguridad y sesión</h2>
-          <p class="card-muted">
-            Tu sesión se valida contra Supabase Auth con persistencia segura. Al cerrar sesión se revoca el token y se limpia el estado local.
-          </p>
+        <article class="card" id="card-session-actions">
+          <h2 class="card-title">Bloquear, cerrar sesión y salir de la PWA</h2>
+          <div class="info-list">
+            <div class="info-row">
+              <span class="info-key">Bloquear aplicación</span>
+              <span class="info-val">Pide patrón 3×3 sin cerrar tu sesión</span>
+            </div>
+            <div class="info-row">
+              <span class="info-key">Cerrar sesión</span>
+              <span class="info-val">Revoca el acceso y vuelve al correo</span>
+            </div>
+            <div class="info-row">
+              <span class="info-key">Salir de la PWA</span>
+              <span class="info-val">Cierra la ventana/app en tu sistema conservando tus datos</span>
+            </div>
+          </div>
           <button type="button" id="btn-logout" class="btn btn-danger btn-block">
             ${iconSvg('logout', 20)}
             <span>Cerrar sesión</span>

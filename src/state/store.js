@@ -27,6 +27,7 @@ const initialState = {
   shifts: {
     loaded: false,
     cycle: null,
+    corrections: [],
     exceptions: [],
   },
   visits: {
@@ -47,6 +48,7 @@ const initialState = {
     loaded: false,
     visits: [],
     activities: [],
+    sharedShifts: [],
     availability: [],
   },
   notifications: {
@@ -73,6 +75,7 @@ const initialState = {
     configured: false,
     locked: false,
     autoLockOnStart: false,
+    inactivityMinutes: 0,
     failedAttempts: 0,
     lockedUntilMs: 0,
   },

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'samitime-shell-v10-stage8';
+const CACHE_NAME = 'samitime-shell-v11-refinement';
 
 const APP_SHELL_ASSETS = [
   '/',
@@ -32,6 +32,7 @@ const APP_SHELL_ASSETS = [
   '/src/ui/icons.js',
   '/src/ui/components/navigation.js',
   '/src/ui/components/pattern-pad.js',
+  '/src/ui/components/sami-companion.js',
   '/src/ui/components/toast.js',
   '/src/ui/views/auth-view.js',
   '/src/ui/views/lock-view.js',

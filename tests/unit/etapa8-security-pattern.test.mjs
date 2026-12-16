@@ -11,10 +11,33 @@ import {
   removePatternLock,
   savePatternLock,
   setPatternAutoLock,
+  setPatternInactivityMinutes,
   shouldLockOnBootstrap,
   validatePatternPoints,
   verifyPatternLock,
 } from '../../src/services/pattern-lock.js';
+import {
+  buildCorrectionsMap,
+  buildExceptionsMap,
+  computeShiftForDate,
+  createDefaultPattern,
+} from '../../src/domain/shifts.js';
+import { SAMI_STATES } from '../../src/ui/components/sami-companion.js';
+import { createMockSupabaseServer } from '../helpers/mock-supabase.mjs';
+import { saveSupabaseConfig, clearSupabaseConfig } from '../../src/config.js';
+import { signInWithPassword } from '../../src/services/supabase-auth.js';
+import {
+  deleteShiftCorrection,
+  deleteShiftException,
+  saveShiftCycle,
+  upsertShiftCorrection,
+  upsertShiftException,
+} from '../../src/services/shifts-db.js';
+import {
+  createHouseholdInvitation,
+  getHouseholdSharedCalendarShifts,
+  respondHouseholdInvitation,
+} from '../../src/services/household-db.js';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -103,11 +126,183 @@ test('Pattern lock guarda hash SHA-256 con salt (nunca patrón plano) y aplica b
   markAppUnlocked(userId);
   assert.equal(shouldLockOnBootstrap(userId), false);
 
-  // Disable autoLockOnStart & remove pattern
+  // Disable autoLockOnStart, configure inactivity minutes & remove pattern
   const toggled = setPatternAutoLock({ userId, autoLockOnStart: false });
   assert.equal(toggled.autoLockOnStart, false);
+  const inact = setPatternInactivityMinutes({ userId, inactivityMinutes: 10 });
+  assert.equal(inact.inactivityMinutes, 10);
   removePatternLock(userId);
   assert.equal(getPatternLockStatus(userId).configured, false);
+});
+
+test('Corrección de turno programado vs excepción temporal conserva ciclo 6x2 y orden de precedencia', () => {
+  const cycle = {
+    id: 'cyc-1',
+    start_date: '2026-12-01',
+    pattern_days: createDefaultPattern('morning'), // Days 1-2 morning, 3-4 afternoon, 5-6 night, 7-8 off
+  };
+
+  // Day 3 (2026-12-03) base is afternoon -> correct scheduled shift to morning WITHOUT creating exception
+  const corrections = [
+    {
+      correction_date: '2026-12-03',
+      shift_type: 'morning',
+      start_time: '07:00',
+      end_time: '15:00',
+      notes: 'Corregido al turno real',
+    },
+  ];
+  const corrMap = buildCorrectionsMap(corrections);
+  const corrected = computeShiftForDate('2026-12-03', cycle, new Map(), corrMap);
+  assert.equal(corrected.hasCorrection, true);
+  assert.equal(corrected.hasException, false);
+  assert.equal(corrected.effective.shiftType, 'morning');
+  assert.equal(corrected.effective.label, 'Mañana');
+
+  // Days 7 & 8 remain Libre (6x2 intact)
+  assert.equal(computeShiftForDate('2026-12-07', cycle, new Map(), corrMap).isWorkDay, false);
+  assert.equal(computeShiftForDate('2026-12-08', cycle, new Map(), corrMap).isWorkDay, false);
+
+  // Add temporary replacement exception over the corrected date -> restores corrected scheduled shift when removed
+  const exMap = buildExceptionsMap([
+    {
+      exception_date: '2026-12-03',
+      kind: 'replacement',
+      shift_type: 'night',
+      start_time: '23:00',
+      end_time: '07:00',
+      notes: 'Reemplazo compañero',
+    },
+  ]);
+  const withException = computeShiftForDate('2026-12-03', cycle, exMap, corrMap);
+  assert.equal(withException.hasCorrection, true);
+  assert.equal(withException.hasException, true);
+  assert.equal(withException.effective.shiftType, 'night');
+  assert.equal(withException.base.shiftType, 'morning'); // scheduled base preserved underneath
+});
+
+test('Sami companion cubre los 8 estados requeridos y RLS protege shift_corrections y calendario compartido', async () => {
+  for (const key of ['idle', 'saludo', 'felicidad', 'pensando', 'calendario', 'esperando', 'corriendo', 'sentado']) {
+    assert.ok(SAMI_STATES[key], `Missing Sami state: ${key}`);
+    assert.ok(SAMI_STATES[key].img.startsWith('/assets/character/'));
+    assert.ok(SAMI_STATES[key].motionClass.startsWith('sami-motion-'));
+  }
+
+  installMockStorage();
+  const mock = await createMockSupabaseServer();
+  const owner = mock.seedUser({
+    email: 'egahumada@gmail.com',
+    password: 'Password123',
+    fullName: 'Enzo',
+  });
+  mock.seedUser({
+    email: 'miembro@samitime.test',
+    password: 'Password123',
+    fullName: 'Familiar',
+  });
+  const cfg = saveSupabaseConfig({ supabaseUrl: mock.url, supabaseAnonKey: mock.anonKey });
+  try {
+    const ownerSession = await signInWithPassword({
+      email: 'egahumada@gmail.com',
+      password: 'Password123',
+      config: cfg,
+    });
+    const memberSession = await signInWithPassword({
+      email: 'miembro@samitime.test',
+      password: 'Password123',
+      config: cfg,
+    });
+    const hhId = owner.householdId;
+
+    const cycle = await saveShiftCycle(
+      ownerSession,
+      {
+        householdId: hhId,
+        startDate: '2026-12-01',
+        patternDays: createDefaultPattern('morning'),
+      },
+      { config: cfg }
+    );
+
+    await upsertShiftCorrection(
+      ownerSession,
+      {
+        cycleId: cycle.id,
+        householdId: hhId,
+        correctionDate: '2026-12-03',
+        shiftType: 'morning',
+        startTime: '07:00',
+        endTime: '15:00',
+        notes: 'Corrección programada',
+      },
+      { config: cfg }
+    );
+
+    await upsertShiftException(
+      ownerSession,
+      {
+        cycleId: cycle.id,
+        householdId: hhId,
+        exceptionDate: '2026-12-04',
+        kind: 'replacement',
+        shiftType: 'night',
+        startTime: '23:00',
+        endTime: '07:00',
+      },
+      { config: cfg }
+    );
+
+    const inv = await createHouseholdInvitation(
+      ownerSession,
+      { householdId: hhId, invitedEmail: 'miembro@samitime.test' },
+      { config: cfg }
+    );
+    await respondHouseholdInvitation(
+      memberSession,
+      { rawToken: inv.raw_token, decision: 'accept' },
+      { config: cfg }
+    );
+
+    // Member can read full shared calendar (Mañana, Tarde, Noche, Libre + correction/exception flags)
+    const shared = await getHouseholdSharedCalendarShifts(
+      memberSession,
+      { householdId: hhId, startDate: '2026-12-01', endDate: '2026-12-08' },
+      { config: cfg }
+    );
+    assert.equal(shared.length, 8);
+    assert.equal(shared[2].shift_type, 'morning'); // corrected day 3
+    assert.equal(shared[2].has_correction, true);
+    assert.equal(shared[2].has_exception, false);
+    assert.equal(shared[3].shift_type, 'night'); // exception day 4
+    assert.equal(shared[3].has_exception, true);
+    assert.equal(shared[6].shift_type, 'off'); // day 7 Libre
+
+    // Member is blocked by RLS from writing/deleting shift_corrections or exceptions
+    await assert.rejects(
+      () =>
+        upsertShiftCorrection(
+          memberSession,
+          {
+            cycleId: cycle.id,
+            householdId: hhId,
+            correctionDate: '2026-12-05',
+            shiftType: 'morning',
+            startTime: '07:00',
+            endTime: '15:00',
+          },
+          { config: cfg }
+        ),
+      /row-level security|propietario/i
+    );
+    await assert.rejects(
+      () => deleteShiftCorrection(memberSession, { correctionDate: '2026-12-03', householdId: hhId }, { config: cfg }),
+      /propietario/i
+    );
+    await deleteShiftException(ownerSession, { exceptionDate: '2026-12-04', householdId: hhId }, { config: cfg });
+  } finally {
+    clearSupabaseConfig();
+    await mock.close();
+  }
 });
 
 test('Auditoría de seguridad Etapa 8: bloqueo renderizado antes de app-shell y todos los sprites Sami presentes', () => {
@@ -121,7 +316,7 @@ test('Auditoría de seguridad Etapa 8: bloqueo renderizado antes de app-shell y 
   assert.ok(lockGatePos > 0 && appShellPos > lockGatePos, 'renderLockView must gate app-shell rendering');
 
   // Owner guards in UI handlers
-  assert.ok(appSource.includes('function openExceptionModalForDate(dateStr) {\n  if (!isCurrentUserOwner())'));
+  assert.ok(appSource.includes("function openShiftModalForDate(dateStr, editMode = 'exception') {\n  if (!isCurrentUserOwner())"));
   assert.ok(appSource.includes('refreshAvailabilityForVisibleRange()'));
   assert.ok(calendarSource.includes('cycle && isOwner'));
 

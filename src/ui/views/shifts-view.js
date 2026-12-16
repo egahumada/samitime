@@ -21,9 +21,23 @@ function shiftClass(shiftType) {
 export function renderExceptionModal(uiState, cycle) {
   if (!uiState?.exceptionDate) return '';
   const dateStr = uiState.exceptionDate;
+  const editMode = uiState.editMode === 'correction' ? 'correction' : 'exception';
   const existing = uiState.existingException || null;
-  const kind = uiState.formKind || existing?.kind || 'shift_change';
-  const kindMeta = EXCEPTION_KINDS[kind] || EXCEPTION_KINDS.shift_change;
+  const existingCorr = uiState.existingCorrection || null;
+
+  // Correction mode fields (A. Corregir turno programado)
+  const corrType =
+    uiState.corrShiftType ||
+    (existingCorr?.shift_type && existingCorr.shift_type !== 'off' ? existingCorr.shift_type : 'morning');
+  const corrPreset = SHIFT_TYPES[corrType] || SHIFT_TYPES.morning;
+  const corrStart = uiState.corrStartTime ?? existingCorr?.start_time ?? corrPreset.defaultStart;
+  const corrEnd = uiState.corrEndTime ?? existingCorr?.end_time ?? corrPreset.defaultEnd;
+  const corrCustom = uiState.corrCustomLabel ?? existingCorr?.custom_label ?? '';
+  const corrNotes = uiState.corrNotes ?? existingCorr?.notes ?? '';
+
+  // Exception mode fields (B. Excepción temporal)
+  const kind = uiState.formKind || existing?.kind || 'replacement';
+  const kindMeta = EXCEPTION_KINDS[kind] || EXCEPTION_KINDS.replacement;
   const shiftType =
     kindMeta.isOff
       ? 'off'
@@ -39,7 +53,7 @@ export function renderExceptionModal(uiState, cycle) {
       <div class="modal-card">
         <div class="card-header">
           <div>
-            <span class="page-eyebrow">Excepción puntual</span>
+            <span class="page-eyebrow">${editMode === 'correction' ? 'A · Corregir turno programado' : 'B · Excepción temporal'}</span>
             <h2 id="exception-modal-title" class="card-title" style="margin-top:6px;">
               ${escapeHtml(formatDateLong(dateStr))}
             </h2>
@@ -49,45 +63,55 @@ export function renderExceptionModal(uiState, cycle) {
           </button>
         </div>
 
-        <p class="card-muted">
-          Este ajuste aplica únicamente al día seleccionado (${escapeHtml(dateStr)}) y no altera tu ciclo 6×2 ni el historial previo.
-        </p>
+        <div class="segmented-switch" role="tablist" aria-label="Tipo de ajuste en el día">
+          <button
+            type="button"
+            class="segmented-btn ${editMode === 'correction' ? 'active' : ''}"
+            data-shift-edit-mode="correction"
+            role="tab"
+            aria-selected="${editMode === 'correction' ? 'true' : 'false'}"
+          >
+            Corregir turno programado
+          </button>
+          <button
+            type="button"
+            class="segmented-btn ${editMode === 'exception' ? 'active' : ''}"
+            data-shift-edit-mode="exception"
+            role="tab"
+            aria-selected="${editMode === 'exception' ? 'true' : 'false'}"
+          >
+            Excepción temporal
+          </button>
+        </div>
 
-        <form id="form-shift-exception" class="form-stack">
-          <input type="hidden" name="exceptionDate" value="${escapeHtml(dateStr)}" />
-          <input type="hidden" name="cycleId" value="${escapeHtml(cycle?.id || '')}" />
+        ${
+          editMode === 'correction'
+            ? `
+              <p class="card-muted">
+                Corrige directamente el turno programado para esta fecha (${escapeHtml(dateStr)}) sin crear una excepción y conservando intacto tu ciclo 6×2 y días libres.
+              </p>
 
-          <div class="field">
-            <label class="field-label" for="ex-kind">Tipo de modificación</label>
-            <select class="field-input" id="ex-kind" name="kind">
-              ${Object.values(EXCEPTION_KINDS)
-                .map(
-                  (k) => `<option value="${k.id}" ${kind === k.id ? 'selected' : ''}>${escapeHtml(k.label)}</option>`
-                )
-                .join('')}
-            </select>
-          </div>
+              <form id="form-shift-correction" class="form-stack">
+                <input type="hidden" name="correctionDate" value="${escapeHtml(dateStr)}" />
+                <input type="hidden" name="cycleId" value="${escapeHtml(cycle?.id || '')}" />
 
-          ${
-            !kindMeta.isOff
-              ? `
                 <div class="field">
-                  <label class="field-label" for="ex-shift-type">Turno para este día</label>
-                  <select class="field-input" id="ex-shift-type" name="shiftType">
+                  <label class="field-label" for="corr-shift-type">Turno programado correcto</label>
+                  <select class="field-input" id="corr-shift-type" name="shiftType">
                     ${Object.values(SHIFT_TYPES)
                       .map(
-                        (t) => `<option value="${t.id}" ${shiftType === t.id ? 'selected' : ''}>${escapeHtml(t.label)}</option>`
+                        (t) => `<option value="${t.id}" ${corrType === t.id ? 'selected' : ''}>${escapeHtml(t.label)}</option>`
                       )
                       .join('')}
                   </select>
                 </div>
 
                 ${
-                  shiftType === 'custom'
+                  corrType === 'custom'
                     ? `
                       <div class="field">
-                        <label class="field-label" for="ex-custom-label">Nombre del turno</label>
-                        <input class="field-input" id="ex-custom-label" name="customLabel" type="text" value="${escapeHtml(customLabel)}" placeholder="Ej. Refuerzo, Capacitación" required />
+                        <label class="field-label" for="corr-custom-label">Nombre del turno</label>
+                        <input class="field-input" id="corr-custom-label" name="customLabel" type="text" value="${escapeHtml(corrCustom)}" placeholder="Ej. Refuerzo, Especial" required />
                       </div>
                     `
                     : ''
@@ -95,38 +119,117 @@ export function renderExceptionModal(uiState, cycle) {
 
                 <div class="grid-2">
                   <div class="field">
-                    <label class="field-label" for="ex-start">Hora inicio</label>
-                    <input class="field-input" id="ex-start" name="startTime" type="time" value="${escapeHtml(startTime)}" required />
+                    <label class="field-label" for="corr-start">Hora inicio</label>
+                    <input class="field-input" id="corr-start" name="startTime" type="time" value="${escapeHtml(corrStart)}" required />
                   </div>
                   <div class="field">
-                    <label class="field-label" for="ex-end">Hora término</label>
-                    <input class="field-input" id="ex-end" name="endTime" type="time" value="${escapeHtml(endTime)}" required />
+                    <label class="field-label" for="corr-end">Hora término</label>
+                    <input class="field-input" id="corr-end" name="endTime" type="time" value="${escapeHtml(corrEnd)}" required />
                   </div>
                 </div>
-                <span class="field-hint">Si la hora de término es menor a la de inicio (ej. 23:00 a 07:00), se registra como turno nocturno que termina al día siguiente.</span>
-              `
-              : `<input type="hidden" name="shiftType" value="off" />`
-          }
+                <span class="field-hint">Esta corrección NO marca el día como excepción ni altera tus visitas confirmadas.</span>
 
-          <div class="field">
-            <label class="field-label" for="ex-notes">Nota (opcional)</label>
-            <input class="field-input" id="ex-notes" name="notes" type="text" value="${escapeHtml(notes)}" placeholder="Ej. Cambio con compañero, trámite personal" />
-          </div>
+                <div class="field">
+                  <label class="field-label" for="corr-notes">Observación (opcional)</label>
+                  <input class="field-input" id="corr-notes" name="notes" type="text" value="${escapeHtml(corrNotes)}" placeholder="Ej. Turno real ingresado correctamente" />
+                </div>
 
-          <button type="submit" class="btn btn-primary btn-block" ${uiState.busy ? 'disabled' : ''}>
-            ${uiState.busy ? 'Guardando…' : 'Guardar excepción'}
-          </button>
-
-          ${
-            existing
-              ? `
-                <button type="button" id="btn-delete-exception" data-exception-date="${escapeHtml(dateStr)}" class="btn btn-danger btn-block">
-                  Eliminar excepción y recuperar turno original
+                <button type="submit" class="btn btn-primary btn-block" ${uiState.busy ? 'disabled' : ''}>
+                  ${uiState.busy ? 'Guardando…' : 'Guardar corrección programada'}
                 </button>
-              `
-              : ''
-          }
-        </form>
+
+                ${
+                  existingCorr
+                    ? `
+                      <button type="button" id="btn-delete-correction" data-correction-date="${escapeHtml(dateStr)}" class="btn btn-outline btn-block">
+                        Restaurar turno original del ciclo 6×2
+                      </button>
+                    `
+                    : ''
+                }
+              </form>
+            `
+            : `
+              <p class="card-muted">
+                Usa una excepción únicamente ante una circunstancia extraordinaria en esta fecha (${escapeHtml(dateStr)}): reemplazo, cambio operacional, fuerza mayor o permiso.
+              </p>
+
+              <form id="form-shift-exception" class="form-stack">
+                <input type="hidden" name="exceptionDate" value="${escapeHtml(dateStr)}" />
+                <input type="hidden" name="cycleId" value="${escapeHtml(cycle?.id || '')}" />
+
+                <div class="field">
+                  <label class="field-label" for="ex-kind">Motivo de la excepción</label>
+                  <select class="field-input" id="ex-kind" name="kind">
+                    ${Object.values(EXCEPTION_KINDS)
+                      .map(
+                        (k) => `<option value="${k.id}" ${kind === k.id ? 'selected' : ''}>${escapeHtml(k.label)}</option>`
+                      )
+                      .join('')}
+                  </select>
+                </div>
+
+                ${
+                  !kindMeta.isOff
+                    ? `
+                      <div class="field">
+                        <label class="field-label" for="ex-shift-type">Turno excepcional</label>
+                        <select class="field-input" id="ex-shift-type" name="shiftType">
+                          ${Object.values(SHIFT_TYPES)
+                            .map(
+                              (t) => `<option value="${t.id}" ${shiftType === t.id ? 'selected' : ''}>${escapeHtml(t.label)}</option>`
+                            )
+                            .join('')}
+                        </select>
+                      </div>
+
+                      ${
+                        shiftType === 'custom'
+                          ? `
+                            <div class="field">
+                              <label class="field-label" for="ex-custom-label">Nombre del turno</label>
+                              <input class="field-input" id="ex-custom-label" name="customLabel" type="text" value="${escapeHtml(customLabel)}" placeholder="Ej. Refuerzo, Capacitación" required />
+                            </div>
+                          `
+                          : ''
+                      }
+
+                      <div class="grid-2">
+                        <div class="field">
+                          <label class="field-label" for="ex-start">Hora inicio</label>
+                          <input class="field-input" id="ex-start" name="startTime" type="time" value="${escapeHtml(startTime)}" required />
+                        </div>
+                        <div class="field">
+                          <label class="field-label" for="ex-end">Hora término</label>
+                          <input class="field-input" id="ex-end" name="endTime" type="time" value="${escapeHtml(endTime)}" required />
+                        </div>
+                      </div>
+                      <span class="field-hint">Si la hora de término es menor a la de inicio (ej. 23:00 a 07:00), se registra como turno nocturno que termina al día siguiente.</span>
+                    `
+                    : `<input type="hidden" name="shiftType" value="off" />`
+                }
+
+                <div class="field">
+                  <label class="field-label" for="ex-notes">Nota (opcional)</label>
+                  <input class="field-input" id="ex-notes" name="notes" type="text" value="${escapeHtml(notes)}" placeholder="Ej. Reemplazo con compañero, cambio operacional" />
+                </div>
+
+                <button type="submit" class="btn btn-primary btn-block" ${uiState.busy ? 'disabled' : ''}>
+                  ${uiState.busy ? 'Guardando…' : 'Guardar excepción'}
+                </button>
+
+                ${
+                  existing
+                    ? `
+                      <button type="button" id="btn-delete-exception" data-exception-date="${escapeHtml(dateStr)}" class="btn btn-danger btn-block">
+                        Eliminar excepción y volver al turno programado
+                      </button>
+                    `
+                    : ''
+                }
+              </form>
+            `
+        }
       </div>
     </div>
   `;
@@ -283,9 +386,9 @@ export function renderShiftsView(state, uiState = {}) {
       <section class="content-area" data-view="turnos">
         <div class="page-header">
           <span class="page-eyebrow">Modo compartido • Acceso familiar</span>
-          <h1 class="page-title">Turnos laborales privados</h1>
+          <h1 class="page-title">Turnos laborales protegidos</h1>
           <p class="page-lead">
-            Los turnos laborales 6×2 pertenecen exclusivamente al administrador del hogar. Como miembro autorizado puedes consultar el calendario, responder o proponer visitas y revisar actividades escolares y deportivas.
+            La administración del ciclo 6×2 y sus ajustes pertenece exclusivamente al propietario. Como miembro autorizado puedes consultar todos los turnos y horarios en el Calendario, responder propuestas de visitas y registrar acuerdos externos.
           </p>
         </div>
         <article class="card">
@@ -306,6 +409,7 @@ export function renderShiftsView(state, uiState = {}) {
   }
 
   const cycle = state.shifts?.cycle || null;
+  const corrections = state.shifts?.corrections || [];
   const exceptions = state.shifts?.exceptions || [];
   const todayStr = toLocalDateString();
 
@@ -325,7 +429,7 @@ export function renderShiftsView(state, uiState = {}) {
     `;
   }
 
-  const summary = getShiftsSummary(todayStr, cycle, exceptions);
+  const summary = getShiftsSummary(todayStr, cycle, exceptions, corrections);
   const todayInfo = summary.today;
   const nextFree = summary.nextFree;
 
@@ -376,13 +480,18 @@ export function renderShiftsView(state, uiState = {}) {
 
         ${
           todayInfo.hasException
-            ? `<span class="exception-tag">Excepción activa · Base: ${escapeHtml(todayInfo.base.label)}</span>`
+            ? `<span class="exception-tag">Excepción temporal · Programado: ${escapeHtml(todayInfo.base.label)}</span>`
+            : todayInfo.hasCorrection
+            ? `<span class="correction-tag">Turno programado corregido</span>`
             : ''
         }
 
         <div style="display:flex;gap:10px;flex-wrap:wrap;">
-          <button type="button" class="btn btn-hero btn-sm" data-open-exception="${escapeHtml(todayStr)}">
-            ${todayInfo.hasException ? 'Editar / quitar excepción de hoy' : 'Modificar turno de hoy'}
+          <button type="button" class="btn btn-hero btn-sm" data-open-correction="${escapeHtml(todayStr)}">
+            Corregir turno de hoy
+          </button>
+          <button type="button" class="btn btn-outline btn-sm" style="color:#FFFFFF;border-color:rgba(255,255,255,0.45);" data-open-exception="${escapeHtml(todayStr)}">
+            ${todayInfo.hasException ? 'Editar / quitar excepción' : '+ Excepción temporal'}
           </button>
           <button type="button" class="btn btn-outline btn-sm" style="color:#FFFFFF;border-color:rgba(255,255,255,0.45);" data-nav="calendario">
             Ver en Calendario
@@ -440,12 +549,16 @@ export function renderShiftsView(state, uiState = {}) {
                     </div>
 
                     <div class="shift-row-actions">
+                      ${day.hasCorrection ? `<span class="correction-tag">Corregido</span>` : ''}
                       ${day.hasException ? `<span class="exception-tag">Excepción</span>` : ''}
                       <span class="shift-badge ${shiftClass(day.effective.shiftType)}">
                         ${escapeHtml(day.effective.label)}
                       </span>
+                      <button type="button" class="btn btn-soft btn-sm" data-open-correction="${escapeHtml(day.date)}">
+                        Corregir
+                      </button>
                       <button type="button" class="btn btn-outline btn-sm" data-open-exception="${escapeHtml(day.date)}">
-                        Modificar
+                        ${day.hasException ? 'Ver excepción' : '+ Temporal'}
                       </button>
                     </div>
                   </div>

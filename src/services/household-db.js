@@ -196,3 +196,22 @@ export async function getHouseholdAvailabilitySummary(
   });
   return Array.isArray(rows) ? rows : [];
 }
+
+export async function getHouseholdSharedCalendarShifts(
+  session,
+  { householdId, startDate, endDate },
+  options = {}
+) {
+  if (!session?.access_token || !householdId) return [];
+  const rows = await rpcOrRestRequest('/rpc/get_household_shared_calendar_shifts', {
+    method: 'POST',
+    body: {
+      p_household_id: householdId,
+      p_start_date: startDate,
+      p_end_date: endDate,
+    },
+    session,
+    ...options,
+  });
+  return Array.isArray(rows) ? rows : [];
+}

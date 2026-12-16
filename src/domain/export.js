@@ -226,7 +226,9 @@ export function buildCalendarExportData({
   const { byDate } = getCalendarEventsForDates(range.dates, {
     ...sources,
     cycle: includePrivateShifts ? sources.cycle || null : null,
+    corrections: includePrivateShifts ? sources.corrections || [] : [],
     exceptions: includePrivateShifts ? sources.exceptions || [] : [],
+    sharedShifts: includePrivateShifts ? sources.sharedShifts || [] : [],
     availability: includePrivateShifts ? sources.availability || [] : [],
     filters: exportFilters,
   });

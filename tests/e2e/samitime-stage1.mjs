@@ -45,11 +45,11 @@ async function runDesktopAndAndroidSuite(appUrl, mock) {
     const iconRes = await page.request.get(`${appUrl}/icons/icon-192.png`);
     assert.equal(iconRes.status(), 200);
 
-    // Verify Light theme is default with exact brand cream background (#F2EEE3 = rgb(242, 238, 227))
+    // Verify Light theme is default with modern clean background (#F4F7FB = rgb(244, 247, 251))
     const initialTheme = await page.evaluate(() => document.documentElement.getAttribute('data-theme'));
     assert.equal(initialTheme, 'light');
     const bgColor = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-    assert.equal(bgColor, 'rgb(242, 238, 227)');
+    assert.equal(bgColor, 'rgb(244, 247, 251)');
 
     // Invalid login shows translated error
     await page.fill('#login-email', 'camila@samitime.test');
