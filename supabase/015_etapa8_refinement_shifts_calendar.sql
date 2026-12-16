@@ -12,7 +12,7 @@ create table if not exists public.shift_corrections (
   cycle_id uuid not null references public.shift_cycles (id) on delete cascade,
   correction_date date not null,
   shift_type text not null
-    check (shift_type in ('morning', 'afternoon', 'night', 'custom')),
+    check (shift_type in ('morning', 'afternoon', 'night', 'custom', 'off', 'holiday')),
   custom_label text not null default '',
   start_time text not null,
   end_time text not null,
@@ -120,6 +120,53 @@ alter table public.shift_exceptions
     )
   );
 
+-- Ampliar tipos de turno permitidos en shift_corrections y shift_exceptions (incluye Libre y Feriado)
+do $$
+declare
+  v_conname text;
+begin
+  select conname into v_conname
+  from pg_constraint
+  where conrelid = 'public.shift_corrections'::regclass
+    and contype = 'c'
+    and pg_get_constraintdef(oid) like '%shift_type%'
+  limit 1;
+
+  if v_conname is not null then
+    execute format('alter table public.shift_corrections drop constraint %I', v_conname);
+  end if;
+end $$;
+
+alter table public.shift_corrections
+  drop constraint if exists shift_corrections_shift_type_chk;
+
+alter table public.shift_corrections
+  add constraint shift_corrections_shift_type_chk
+  check (shift_type in ('morning', 'afternoon', 'night', 'custom', 'off', 'holiday'));
+
+do $$
+declare
+  v_conname text;
+begin
+  select conname into v_conname
+  from pg_constraint
+  where conrelid = 'public.shift_exceptions'::regclass
+    and contype = 'c'
+    and pg_get_constraintdef(oid) like '%shift_type%'
+  limit 1;
+
+  if v_conname is not null then
+    execute format('alter table public.shift_exceptions drop constraint %I', v_conname);
+  end if;
+end $$;
+
+alter table public.shift_exceptions
+  drop constraint if exists shift_exceptions_shift_type_chk;
+
+alter table public.shift_exceptions
+  add constraint shift_exceptions_shift_type_chk
+  check (shift_type in ('morning', 'afternoon', 'night', 'custom', 'off', 'holiday'));
+
 -- 3. MODO DE COMPARTIR CALENDARIO COMPLETO PARA FAMILIAS
 alter table public.shift_cycles
   drop constraint if exists shift_cycles_sharing_mode_chk;
@@ -131,14 +178,14 @@ alter table public.shift_cycles
 alter table public.shift_cycles
   alter column shift_sharing_mode set default 'full_calendar';
 
--- Actualiza únicamente hogares familiares activos que seguían con el default antiguo 'none'
+-- Actualiza hogares familiares activos para que los miembros vean el calendario completo autorizado (solo lectura)
 update public.shift_cycles c
 set shift_sharing_mode = 'full_calendar'
 from public.households h
 where h.owner_id = c.user_id
   and h.kind = 'family'
   and c.is_active = true
-  and c.shift_sharing_mode = 'none';
+  and c.shift_sharing_mode in ('none', 'availability_only');
 
 -- Asegura que al aceptar una invitación familiar el calendario compartido quede visible para miembros
 create or replace function public.respond_household_invitation(
@@ -309,7 +356,7 @@ begin
   end if;
 
   v_cur := p_start_date;
-  while v_cur <= least(p_end_date, p_start_date + 62) loop
+  while v_cur <= least(p_end_date, p_start_date + 100) loop
     v_diff := v_cur - v_cycle.start_date;
     v_cycle_day := (((v_diff % 8) + 8) % 8) + 1;
     v_cycle_num := floor(v_diff / 8.0)::int + 1;
@@ -317,12 +364,14 @@ begin
     if v_cycle_day <= 6 then
       v_base_el := v_cycle.pattern_days -> (v_cycle_day - 1);
       v_shift_type := coalesce(v_base_el ->> 'shiftType', 'morning');
-      v_start := coalesce(v_base_el ->> 'startTime', '');
-      v_end := coalesce(v_base_el ->> 'endTime', '');
+      v_start := case when v_shift_type in ('off', 'holiday') then '' else coalesce(v_base_el ->> 'startTime', '') end;
+      v_end := case when v_shift_type in ('off', 'holiday') then '' else coalesce(v_base_el ->> 'endTime', '') end;
       v_label := case v_shift_type
         when 'morning' then 'Mañana'
         when 'afternoon' then 'Tarde'
         when 'night' then 'Noche'
+        when 'off' then 'Libre'
+        when 'holiday' then 'Feriado'
         else coalesce(nullif(v_base_el ->> 'label', ''), 'Turno especial')
       end;
     else
@@ -345,13 +394,15 @@ begin
     if found then
       v_has_corr := true;
       v_shift_type := v_corr.shift_type;
-      v_start := coalesce(v_corr.start_time, '');
-      v_end := coalesce(v_corr.end_time, '');
+      v_start := case when v_shift_type in ('off', 'holiday') then '' else coalesce(v_corr.start_time, '') end;
+      v_end := case when v_shift_type in ('off', 'holiday') then '' else coalesce(v_corr.end_time, '') end;
       v_notes := coalesce(v_corr.notes, '');
       v_label := case v_shift_type
         when 'morning' then 'Mañana'
         when 'afternoon' then 'Tarde'
         when 'night' then 'Noche'
+        when 'off' then 'Libre'
+        when 'holiday' then 'Feriado'
         else coalesce(nullif(v_corr.custom_label, ''), 'Turno especial')
       end;
     end if;
@@ -364,14 +415,14 @@ begin
     if found then
       v_has_ex := true;
       v_ex_kind := v_ex.kind;
-      v_shift_type := v_ex.shift_type;
-      v_start := case when v_shift_type = 'off' then '' else coalesce(v_ex.start_time, '') end;
-      v_end := case when v_shift_type = 'off' then '' else coalesce(v_ex.end_time, '') end;
+      v_shift_type := case when v_ex.kind = 'holiday' then 'holiday' else v_ex.shift_type end;
+      v_start := case when v_shift_type in ('off', 'holiday') then '' else coalesce(v_ex.start_time, '') end;
+      v_end := case when v_shift_type in ('off', 'holiday') then '' else coalesce(v_ex.end_time, '') end;
       v_notes := coalesce(v_ex.notes, v_notes);
       v_label := case
         when v_ex.kind = 'vacation' then 'Vacaciones'
         when v_ex.kind = 'permit' then 'Permiso'
-        when v_ex.kind = 'holiday' then 'Feriado'
+        when v_ex.kind = 'holiday' or v_shift_type = 'holiday' then 'Feriado'
         when v_shift_type = 'off' then 'Libre'
         when v_shift_type = 'morning' then 'Mañana'
         when v_shift_type = 'afternoon' then 'Tarde'
@@ -380,7 +431,7 @@ begin
       end;
     end if;
 
-    v_is_work := (v_shift_type <> 'off');
+    v_is_work := (v_shift_type not in ('off', 'holiday'));
 
     shift_date := v_cur;
     cycle_day := v_cycle_day;
@@ -417,3 +468,161 @@ $$;
 
 revoke all on function public.get_household_shared_calendar_shifts(uuid, date, date) from anon;
 grant execute on function public.get_household_shared_calendar_shifts(uuid, date, date) to authenticated;
+
+-- 5. VISITAS Y ACUERDOS EXTERNOS: EL MIEMBRO REGISTRA ACUERDO EXTERNO PENDIENTE DE CONFIRMACIÓN DEL PROPIETARIO
+create or replace function public.enforce_visit_integrity()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_actor uuid := auth.uid();
+  v_proposer uuid;
+  v_is_owner boolean;
+begin
+  if v_actor is null then
+    raise exception 'Autenticación requerida para modificar visitas.';
+  end if;
+
+  if not public.is_household_member(new.household_id, v_actor) then
+    raise exception 'No perteneces al hogar autorizado de esta visita.';
+  end if;
+
+  v_is_owner := public.is_household_owner(new.household_id, v_actor);
+
+  if tg_op = 'INSERT' then
+    if new.created_by <> v_actor then
+      raise exception 'created_by debe coincidir con el usuario autenticado.';
+    end if;
+
+    if new.confirmation_origin = 'digital' then
+      raise exception 'Una visita recién creada no puede confirmarse digitalmente en nombre de otro usuario.';
+    end if;
+
+    if not v_is_owner then
+      if new.status <> 'proposed' or new.confirmation_origin <> 'external' or new.confirmed_by is not null then
+        raise exception 'Como miembro solo puedes registrar acuerdos externos pendientes para que el propietario los confirme, rechace o proponga cambios.';
+      end if;
+    end if;
+
+    if new.confirmation_origin = 'external' and new.external_recorded_by <> v_actor then
+      raise exception 'external_recorded_by debe coincidir con el usuario autenticado.';
+    end if;
+
+    return new;
+  end if;
+
+  -- Reglas en UPDATE
+  if new.household_id <> old.household_id or new.created_by <> old.created_by then
+    raise exception 'No es posible reasignar el hogar o creador original de una visita.';
+  end if;
+
+  if old.status in ('rejected', 'cancelled') and new.status <> old.status then
+    raise exception 'Las visitas rechazadas o canceladas permanecen cerradas en el historial.';
+  end if;
+
+  if not v_is_owner then
+    if new.visit_date <> old.visit_date
+      or new.start_time <> old.start_time
+      or new.end_time <> old.end_time
+      or new.pickup_place <> old.pickup_place
+      or new.dropoff_place <> old.dropoff_place
+      or new.pickup_by <> old.pickup_by
+      or new.dropoff_by <> old.dropoff_by
+      or new.current_version_number <> old.current_version_number then
+      raise exception 'Los miembros no pueden modificar fechas, horarios ni condiciones de una propuesta o visita.';
+    end if;
+
+    if old.status not in ('proposed', 'change_requested') then
+      raise exception 'Solo puedes responder propuestas pendientes.';
+    end if;
+
+    if new.status not in ('confirmed', 'rejected') or (new.status = 'confirmed' and new.confirmation_origin <> 'digital') then
+      raise exception 'Como miembro solo puedes aceptar digitalmente o rechazar una propuesta pendiente del propietario.';
+    end if;
+  end if;
+
+  if old.status = 'confirmed' and new.status = 'confirmed' then
+    if new.visit_date <> old.visit_date
+      or new.start_time <> old.start_time
+      or new.end_time <> old.end_time
+      or new.pickup_place <> old.pickup_place
+      or new.dropoff_place <> old.dropoff_place
+      or new.pickup_by <> old.pickup_by
+      or new.dropoff_by <> old.dropoff_by then
+      raise exception 'Una visita confirmada no puede modificarse directamente sin una solicitud de cambio.';
+    end if;
+  end if;
+
+  if new.status = 'confirmed' and new.confirmation_origin = 'digital' and old.status <> 'confirmed' then
+    if new.confirmed_by <> v_actor then
+      raise exception 'No puedes confirmar digitalmente en nombre de otro usuario.';
+    end if;
+
+    select vv.proposed_by into v_proposer
+    from public.visit_versions vv
+    where vv.visit_id = old.id and vv.version_number = old.current_version_number
+    limit 1;
+
+    if coalesce(v_proposer, old.created_by) = v_actor then
+      raise exception 'No puedes confirmar digitalmente tu propia solicitud; la otra persona autorizada debe confirmarla.';
+    end if;
+  end if;
+
+  if new.status = 'confirmed' and new.confirmation_origin = 'external' and old.status <> 'confirmed' then
+    if not v_is_owner then
+      raise exception 'Solo el propietario puede confirmar definitivamente acuerdos externos.';
+    end if;
+    if new.external_recorded_by <> v_actor and not v_is_owner then
+      raise exception 'external_recorded_by debe coincidir con el usuario autenticado.';
+    end if;
+  end if;
+
+  if new.status = 'cancelled' and old.status <> 'cancelled' then
+    if not v_is_owner then
+      raise exception 'Solo el propietario puede cancelar visitas.';
+    end if;
+    if new.cancelled_by <> v_actor then
+      raise exception 'cancelled_by debe coincidir con el usuario autenticado.';
+    end if;
+  end if;
+
+  return new;
+end;
+$$;
+
+create or replace function public.enforce_visit_child_permissions()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_actor uuid := auth.uid();
+  v_is_owner boolean;
+  v_origin text;
+begin
+  if v_actor is null then
+    raise exception 'Autenticación requerida.';
+  end if;
+
+  v_is_owner := public.is_household_owner(new.household_id, v_actor);
+  if v_is_owner then
+    return new;
+  end if;
+
+  if tg_table_name = 'visit_versions' then
+    select confirmation_origin into v_origin from public.visits where id = new.visit_id;
+    if new.version_number <> 1 or new.status_at_creation <> 'proposed' or v_origin <> 'external' then
+      raise exception 'Los miembros solo pueden registrar versión inicial de un acuerdo externo pendiente de revisión.';
+    end if;
+  elsif tg_table_name = 'visit_events' then
+    if new.action not in ('accepted_digital', 'rejected', 'sent_proposal') then
+      raise exception 'Acción de historial no permitida para rol miembro.';
+    end if;
+  end if;
+
+  return new;
+end;
+$$;

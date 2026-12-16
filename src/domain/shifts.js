@@ -1,9 +1,15 @@
 export const SHIFT_TYPES = {
-  morning: { id: 'morning', label: 'Mañana', defaultStart: '07:00', defaultEnd: '15:00' },
-  afternoon: { id: 'afternoon', label: 'Tarde', defaultStart: '15:00', defaultEnd: '23:00' },
-  night: { id: 'night', label: 'Noche', defaultStart: '23:00', defaultEnd: '07:00' },
-  custom: { id: 'custom', label: 'Otro', defaultStart: '08:00', defaultEnd: '17:00' },
+  morning: { id: 'morning', label: 'Mañana', defaultStart: '07:00', defaultEnd: '15:00', isOff: false },
+  afternoon: { id: 'afternoon', label: 'Tarde', defaultStart: '15:00', defaultEnd: '23:00', isOff: false },
+  night: { id: 'night', label: 'Noche', defaultStart: '23:00', defaultEnd: '07:00', isOff: false },
+  off: { id: 'off', label: 'Libre', defaultStart: '', defaultEnd: '', isOff: true },
+  holiday: { id: 'holiday', label: 'Feriado', defaultStart: '', defaultEnd: '', isOff: true },
+  custom: { id: 'custom', label: 'Otro', defaultStart: '08:00', defaultEnd: '17:00', isOff: false },
 };
+
+export function isOffShiftType(shiftType) {
+  return shiftType === 'off' || shiftType === 'holiday';
+}
 
 export const EXCEPTION_KINDS = {
   replacement: { id: 'replacement', label: 'Reemplazo de compañero', isOff: false },
@@ -137,7 +143,7 @@ export function validateTimePair(startTime, endTime) {
 }
 
 export function formatTimeRange(startTime, endTime, shiftType = '') {
-  if (shiftType === 'off' || !startTime || !endTime) return '—';
+  if (isOffShiftType(shiftType) || !startTime || !endTime) return '—';
   const suffix = isOvernightShift(startTime, endTime) ? ' (+1 día)' : '';
   return `${startTime}–${endTime}${suffix}`;
 }
@@ -182,6 +188,15 @@ export function normalizePatternDays(days) {
     const rawType = item?.shiftType || item?.shift_type || 'morning';
     const shiftType = SHIFT_TYPES[rawType] ? rawType : 'custom';
     const preset = SHIFT_TYPES[shiftType];
+    if (isOffShiftType(shiftType)) {
+      return {
+        dayIndex: idx + 1,
+        shiftType,
+        label: preset.label,
+        startTime: '',
+        endTime: '',
+      };
+    }
     const startTime = String(item?.startTime || item?.start_time || preset.defaultStart).trim();
     const endTime = String(item?.endTime || item?.end_time || preset.defaultEnd).trim();
     const check = validateTimePair(startTime, endTime);
@@ -226,8 +241,9 @@ export function buildCorrectionsMap(corrections = []) {
 function normalizeCorrectionScheduled(corr) {
   const shiftType = SHIFT_TYPES[corr.shift_type] ? corr.shift_type : 'custom';
   const preset = SHIFT_TYPES[shiftType] || SHIFT_TYPES.morning;
-  const startTime = corr.start_time || preset.defaultStart;
-  const endTime = corr.end_time || preset.defaultEnd;
+  const isOff = isOffShiftType(shiftType);
+  const startTime = isOff ? '' : corr.start_time || preset.defaultStart;
+  const endTime = isOff ? '' : corr.end_time || preset.defaultEnd;
   const label =
     shiftType === 'custom'
       ? String(corr.custom_label || '').trim() || 'Turno especial'
@@ -238,20 +254,20 @@ function normalizeCorrectionScheduled(corr) {
     label,
     startTime,
     endTime,
-    crossesMidnight: isOvernightShift(startTime, endTime),
+    crossesMidnight: !isOff && isOvernightShift(startTime, endTime),
     notes: corr.notes || '',
   };
 }
 
 function normalizeExceptionEffective(ex) {
   const kindMeta = EXCEPTION_KINDS[ex.kind] || EXCEPTION_KINDS.shift_change;
-  const shiftType = ex.shift_type || (kindMeta.isOff ? 'off' : 'custom');
-  const isOff = shiftType === 'off';
+  const shiftType = ex.kind === 'holiday' ? 'holiday' : ex.shift_type || (kindMeta.isOff ? 'off' : 'custom');
+  const isOff = isOffShiftType(shiftType) || Boolean(kindMeta.isOff);
 
   let label = 'Libre';
   if (ex.kind === 'vacation') label = 'Vacaciones';
   else if (ex.kind === 'permit') label = 'Permiso';
-  else if (ex.kind === 'holiday') label = 'Feriado';
+  else if (ex.kind === 'holiday' || shiftType === 'holiday') label = 'Feriado';
   else if (isOff) label = 'Libre';
   else if (shiftType === 'custom') label = String(ex.custom_label || '').trim() || 'Turno especial';
   else label = SHIFT_TYPES[shiftType]?.label || 'Turno';
@@ -260,7 +276,7 @@ function normalizeExceptionEffective(ex) {
   const endTime = isOff ? '' : ex.end_time || '';
 
   return {
-    shiftType,
+    shiftType: isOff ? (ex.kind === 'holiday' || shiftType === 'holiday' ? 'holiday' : 'off') : shiftType,
     label,
     startTime,
     endTime,
@@ -291,13 +307,19 @@ export function computeShiftForDate(dateStr, cycle, exceptionsMap = null, correc
           endTime: '',
         };
 
+  const baseIsOff = isOffShiftType(baseRaw.shiftType);
   const cycleBase = {
     shiftType: baseRaw.shiftType || 'off',
-    label: baseRaw.shiftType === 'off' ? 'Libre' : baseRaw.label || SHIFT_TYPES[baseRaw.shiftType]?.label || 'Turno',
-    startTime: baseRaw.shiftType === 'off' ? '' : baseRaw.startTime || '',
-    endTime: baseRaw.shiftType === 'off' ? '' : baseRaw.endTime || '',
+    label:
+      baseRaw.shiftType === 'off'
+        ? 'Libre'
+        : baseRaw.shiftType === 'holiday'
+        ? 'Feriado'
+        : baseRaw.label || SHIFT_TYPES[baseRaw.shiftType]?.label || 'Turno',
+    startTime: baseIsOff ? '' : baseRaw.startTime || '',
+    endTime: baseIsOff ? '' : baseRaw.endTime || '',
     crossesMidnight:
-      baseRaw.shiftType !== 'off' && isOvernightShift(baseRaw.startTime, baseRaw.endTime),
+      !baseIsOff && isOvernightShift(baseRaw.startTime, baseRaw.endTime),
   };
 
   const correction = correctionsMap?.get(dateStr) || null;
@@ -309,7 +331,7 @@ export function computeShiftForDate(dateStr, cycle, exceptionsMap = null, correc
     date: dateStr,
     cycleDay,
     cycleNumber,
-    isWorkDay: effective.shiftType !== 'off',
+    isWorkDay: !isOffShiftType(effective.shiftType),
     hasCorrection: Boolean(correction),
     hasException: Boolean(exception),
     cycleBase,

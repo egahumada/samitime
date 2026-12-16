@@ -147,7 +147,21 @@ export function validateVisitInput(input) {
 }
 
 export function getConfirmationOriginBadge(visit, actorNames = {}) {
-  if (visit?.status !== 'confirmed') return null;
+  if (!visit) return null;
+
+  if (visit.confirmation_origin === 'external' && visit.status !== 'confirmed') {
+    const channelObj = EXTERNAL_CHANNELS.find((c) => c.id === visit.external_channel);
+    const channelLabel = channelObj ? channelObj.label : 'Medio externo';
+    const recorder = actorNames[visit.external_recorded_by] || actorNames[visit.created_by] || 'Miembro';
+    return {
+      origin: 'external_pending',
+      label: `Acuerdo externo (${channelLabel}) · Pendiente confirmación`,
+      detail: `Comunicado por ${visit.external_communicated_by || 'Contraparte'} · Registrado por ${recorder}`,
+      pillClass: 'status-warning',
+    };
+  }
+
+  if (visit.status !== 'confirmed') return null;
 
   if (visit.confirmation_origin === 'digital') {
     const who = actorNames[visit.confirmed_by] || 'Cuenta autorizada';

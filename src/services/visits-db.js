@@ -292,6 +292,7 @@ export async function registerExternalAgreement(
     channel = 'whatsapp',
     communicatedBy = '',
     notes = '',
+    isOwner = null,
   },
   options = {}
 ) {
@@ -299,7 +300,25 @@ export async function registerExternalAgreement(
   if (!userId) throw new Error('Sesión inválida.');
   const cleanCommunicator = String(communicatedBy || '').trim();
   if (!cleanCommunicator) {
-    throw new Error('Indica quién comunicó la aceptación del acuerdo.');
+    throw new Error('Indica quién comunicó el acuerdo externo.');
+  }
+
+  let effectiveIsOwner = isOwner;
+  if (effectiveIsOwner === null && (householdId || visit?.household_id)) {
+    const hhId = encodeURIComponent(householdId || visit.household_id);
+    const uidEnc = encodeURIComponent(userId);
+    const memberRows = await visitsRestRequest(
+      `/household_members?household_id=eq.${hhId}&user_id=eq.${uidEnc}&status=eq.active&select=user_id,role`,
+      { method: 'GET', session, ...options }
+    ).catch(() => []);
+    const myRow = Array.isArray(memberRows)
+      ? memberRows.find((r) => r.user_id === userId) || memberRows[0]
+      : null;
+    if (myRow) {
+      effectiveIsOwner = myRow.role === 'owner';
+    } else {
+      effectiveIsOwner = true;
+    }
   }
 
   const nowIso = new Date().toISOString();
@@ -307,20 +326,23 @@ export async function registerExternalAgreement(
 
   if (!targetVisit) {
     const clean = validateVisitInput({ ...input, notes: notes || input?.notes || '' });
+    const memberSubmission = effectiveIsOwner === false;
+    const initialStatus = memberSubmission ? 'proposed' : 'confirmed';
+
     const createdRows = await visitsRestRequest('/visits', {
       method: 'POST',
       body: {
         household_id: householdId,
         created_by: userId,
-        status: 'confirmed',
+        status: initialStatus,
         confirmation_origin: 'external',
         external_channel: channel,
         external_communicated_by: cleanCommunicator,
         external_recorded_by: userId,
         confirmed_by: null,
-        confirmed_at: nowIso,
-        responded_by: userId,
-        responded_at: nowIso,
+        confirmed_at: memberSubmission ? null : nowIso,
+        responded_by: memberSubmission ? null : userId,
+        responded_at: memberSubmission ? null : nowIso,
         current_version_number: 1,
         visit_date: clean.visitDate,
         start_time: clean.startTime,
@@ -352,36 +374,59 @@ export async function registerExternalAgreement(
         pickup_by: clean.pickupBy,
         dropoff_by: clean.dropoffBy,
         notes: clean.notes,
-        status_at_creation: 'confirmed',
+        status_at_creation: initialStatus,
       },
       options
     );
-  } else {
-    if (targetVisit.status === 'confirmed' || targetVisit.status === 'rejected' || targetVisit.status === 'cancelled') {
-      throw new Error('Solo puedes registrar acuerdo externo sobre propuestas pendientes o en borrador.');
-    }
 
-    const updatedNotes = String(notes || targetVisit.notes || '').trim();
-    const rows = await visitsRestRequest(`/visits?id=eq.${encodeURIComponent(targetVisit.id)}`, {
-      method: 'PATCH',
-      body: {
-        status: 'confirmed',
-        confirmation_origin: 'external',
-        external_channel: channel,
-        external_communicated_by: cleanCommunicator,
-        external_recorded_by: userId,
-        confirmed_by: null,
-        confirmed_at: nowIso,
-        responded_by: userId,
-        responded_at: nowIso,
-        notes: updatedNotes,
-      },
-      headers: { Prefer: 'return=representation' },
+    await insertVisitEvent(
       session,
-      ...options,
-    });
-    targetVisit = Array.isArray(rows) ? rows[0] || targetVisit : targetVisit;
+      {
+        visit_id: targetVisit.id,
+        household_id: targetVisit.household_id || householdId,
+        version_number: 1,
+        actor_id: userId,
+        action: memberSubmission ? 'sent_proposal' : 'accepted_external',
+        comment:
+          String(notes || '').trim() ||
+          (memberSubmission
+            ? `Acuerdo externo (${channel}) registrado para confirmación del propietario (${cleanCommunicator}).`
+            : `Acuerdo externo (${channel}) comunicado por ${cleanCommunicator}.`),
+        metadata: { channel, communicated_by: cleanCommunicator, pending_owner_confirmation: memberSubmission },
+      },
+      options
+    );
+
+    return targetVisit;
   }
+
+  if (effectiveIsOwner === false) {
+    throw new Error('Solo el propietario puede confirmar acuerdos externos sobre una visita existente.');
+  }
+  if (targetVisit.status === 'confirmed' || targetVisit.status === 'rejected' || targetVisit.status === 'cancelled') {
+    throw new Error('Solo puedes registrar acuerdo externo sobre propuestas pendientes o en borrador.');
+  }
+
+  const updatedNotes = String(notes || targetVisit.notes || '').trim();
+  const rows = await visitsRestRequest(`/visits?id=eq.${encodeURIComponent(targetVisit.id)}`, {
+    method: 'PATCH',
+    body: {
+      status: 'confirmed',
+      confirmation_origin: 'external',
+      external_channel: channel,
+      external_communicated_by: cleanCommunicator,
+      external_recorded_by: userId,
+      confirmed_by: null,
+      confirmed_at: nowIso,
+      responded_by: userId,
+      responded_at: nowIso,
+      notes: updatedNotes,
+    },
+    headers: { Prefer: 'return=representation' },
+    session,
+    ...options,
+  });
+  targetVisit = Array.isArray(rows) ? rows[0] || targetVisit : targetVisit;
 
   await insertVisitEvent(
     session,

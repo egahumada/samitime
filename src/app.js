@@ -33,6 +33,7 @@ import {
   SHIFT_TYPES,
   addDays,
   createDefaultPattern,
+  isOffShiftType,
   toLocalDateString,
   validateTimePair,
 } from './domain/shifts.js';
@@ -316,13 +317,16 @@ function navigateTo(route) {
     window.history.replaceState({}, '', `#/${target}`);
   }
   setState({ route: target });
+  if (target === 'calendario' && !isCurrentUserOwner() && getState().isSharedActive) {
+    refreshAvailabilityForVisibleRange();
+  }
 }
 
 async function loadUserShifts(session, householdId = null, isSharedActive = false) {
   try {
     const todayStr = toLocalDateString();
-    const startAvail = addDays(todayStr, -14);
-    const endAvail = addDays(todayStr, 45);
+    const startAvail = addDays(todayStr, -35);
+    const endAvail = addDays(todayStr, 55);
     const [cycle, corrections, exceptions, visitsData, activitiesData, accessData, sharedShiftsData, availData] = await Promise.all([
       getActiveShiftCycle(session),
       getShiftCorrections(session).catch(() => []),
@@ -1326,8 +1330,9 @@ function readCycleDraftFromForm() {
   const pattern = [];
   for (let i = 0; i < 6; i += 1) {
     const type = document.getElementById(`day-type-${i}`)?.value || 'morning';
-    const startTime = document.getElementById(`day-start-${i}`)?.value || SHIFT_TYPES[type]?.defaultStart || '07:00';
-    const endTime = document.getElementById(`day-end-${i}`)?.value || SHIFT_TYPES[type]?.defaultEnd || '15:00';
+    const isOff = isOffShiftType(type);
+    const startTime = isOff ? '' : document.getElementById(`day-start-${i}`)?.value || SHIFT_TYPES[type]?.defaultStart || '07:00';
+    const endTime = isOff ? '' : document.getElementById(`day-end-${i}`)?.value || SHIFT_TYPES[type]?.defaultEnd || '15:00';
     const customLabel = document.getElementById(`day-label-${i}`)?.value || '';
     pattern.push({
       dayIndex: i + 1,
@@ -1543,15 +1548,18 @@ function bindShiftsAndCalendarEvents() {
     const form = new FormData(e.currentTarget);
     const correctionDate = String(form.get('correctionDate') || '');
     const shiftType = String(form.get('shiftType') || 'morning');
-    const startTime = String(form.get('startTime') || '');
-    const endTime = String(form.get('endTime') || '');
+    const isOff = isOffShiftType(shiftType);
+    const startTime = isOff ? '' : String(form.get('startTime') || '');
+    const endTime = isOff ? '' : String(form.get('endTime') || '');
     const customLabel = String(form.get('customLabel') || '');
     const notes = String(form.get('notes') || '');
 
-    const check = validateTimePair(startTime, endTime);
-    if (!check.valid) {
-      showToast(check.reason, { variant: 'error' });
-      return;
+    if (!isOff) {
+      const check = validateTimePair(startTime, endTime);
+      if (!check.valid) {
+        showToast(check.reason, { variant: 'error' });
+        return;
+      }
     }
 
     shiftsUiState = { ...shiftsUiState, busy: true };
@@ -2017,8 +2025,13 @@ function bindVisitsEvents() {
           channel: String(form.get('externalChannel') || 'whatsapp'),
           communicatedBy: String(form.get('externalCommunicatedBy') || ''),
           notes: input.notes,
+          isOwner: isCurrentUserOwner(),
         });
-        showToast('Acuerdo externo registrado.');
+        showToast(
+          isCurrentUserOwner()
+            ? 'Acuerdo externo registrado.'
+            : 'Acuerdo externo enviado para que el propietario lo confirme.'
+        );
       } else if (submitKind === 'change' && existingVisit) {
         await requestVisitChange(session, {
           visit: existingVisit,

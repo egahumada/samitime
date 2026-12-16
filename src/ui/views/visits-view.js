@@ -435,15 +435,17 @@ function renderVisitDetailModal(state, uiState) {
 
           ${
             canDigitalAccept
-              ? `<button type="button" class="btn btn-primary btn-sm" data-accept-digital="${escapeHtml(visit.id)}">Aceptar propuesta</button>`
+              ? `<button type="button" class="btn btn-primary btn-sm" data-accept-digital="${escapeHtml(visit.id)}">${
+                  isOwner && visit.confirmation_origin === 'external' ? 'Confirmar acuerdo externo' : 'Aceptar propuesta'
+                }</button>`
               : ''
           }
 
           ${
-            isPending
+            isOwner && isPending
               ? `
                 <button type="button" class="btn btn-secondary btn-sm" data-open-external-for="${escapeHtml(visit.id)}">
-                  Registrar acuerdo externo
+                  Confirmar como acuerdo externo
                 </button>
               `
               : ''
@@ -464,7 +466,13 @@ function renderVisitDetailModal(state, uiState) {
           isPending && !canDigitalAccept && isOwner
             ? `
               <p class="field-hint" style="margin:0;">
-                En modo individual (o siendo autor de esta versión), utiliza <strong>Registrar acuerdo externo</strong> cuando se confirme por WhatsApp o llamada.
+                En modo individual (o siendo autor de esta versión), utiliza <strong>Confirmar como acuerdo externo</strong> cuando se confirme por WhatsApp o llamada.
+              </p>
+            `
+            : isPending && !canDigitalAccept && !isOwner
+            ? `
+              <p class="field-hint" style="margin:0;">
+                Este acuerdo externo fue registrado para revisión. El propietario debe confirmarlo, rechazarlo o proponer un cambio.
               </p>
             `
             : ''

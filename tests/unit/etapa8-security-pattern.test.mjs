@@ -17,10 +17,12 @@ import {
   verifyPatternLock,
 } from '../../src/services/pattern-lock.js';
 import {
+  SHIFT_TYPES,
   buildCorrectionsMap,
   buildExceptionsMap,
   computeShiftForDate,
   createDefaultPattern,
+  normalizePatternDays,
 } from '../../src/domain/shifts.js';
 import { SAMI_STATES } from '../../src/ui/components/sami-companion.js';
 import { createMockSupabaseServer } from '../helpers/mock-supabase.mjs';
@@ -179,6 +181,22 @@ test('Corrección de turno programado vs excepción temporal conserva ciclo 6x2 
   assert.equal(withException.hasException, true);
   assert.equal(withException.effective.shiftType, 'night');
   assert.equal(withException.base.shiftType, 'morning'); // scheduled base preserved underneath
+
+  // Cycle pattern supports Libre (off) and Feriado (holiday) without requiring times
+  assert.ok(SHIFT_TYPES.off && SHIFT_TYPES.holiday);
+  const customCycleDays = createDefaultPattern('morning');
+  customCycleDays[1] = { dayIndex: 2, shiftType: 'holiday', startTime: '', endTime: '' };
+  customCycleDays[4] = { dayIndex: 5, shiftType: 'off', startTime: '', endTime: '' };
+  const normalizedWithRest = normalizePatternDays(customCycleDays);
+  assert.equal(normalizedWithRest[1].label, 'Feriado');
+  assert.equal(normalizedWithRest[1].startTime, '');
+  assert.equal(normalizedWithRest[4].label, 'Libre');
+  const holidayDay = computeShiftForDate('2026-12-02', {
+    start_date: '2026-12-01',
+    pattern_days: normalizedWithRest,
+  });
+  assert.equal(holidayDay.isWorkDay, false);
+  assert.equal(holidayDay.effective.label, 'Feriado');
 });
 
 test('Sami companion cubre los 8 estados requeridos y RLS protege shift_corrections y calendario compartido', async () => {

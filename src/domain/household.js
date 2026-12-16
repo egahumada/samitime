@@ -124,7 +124,7 @@ export function normalizeSharedCalendarShiftsToEvents(rows = []) {
     .filter((r) => r?.shift_date && r?.shift_type)
     .map((r) => {
       const st = r.shift_type;
-      const isOff = st === 'off';
+      const isOff = st === 'off' || st === 'holiday';
       const isMaskedUnavailable = st === 'unavailable';
 
       let colorClass = 'event-shift-custom';

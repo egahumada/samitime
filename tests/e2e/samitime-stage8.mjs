@@ -284,13 +284,20 @@ async function main() {
     await pageMember.click('#btn-lock-logout');
     await pageMember.waitForSelector('#form-login');
 
-    // Owner reloads and verifies bidirectional sync of member acceptance + external agreement
+    // Owner reloads and verifies bidirectional sync of member acceptance + confirms Member's pending external agreement
     await pageOwner.click('.sidebar-rail [data-nav="visitas"]');
     await pageOwner.reload({ waitUntil: 'networkidle' });
-    await pageOwner.waitForSelector('#card-visits-history');
-    const ownerHistoryText = await pageOwner.textContent('#card-visits-history');
-    assert.match(ownerHistoryText, /Acuerdo externo \(WhatsApp\)/);
-    assert.match(ownerHistoryText, /Registrado por Familiar/);
+    await pageOwner.waitForSelector('#card-pending-proposals [data-open-visit-detail]');
+    const ownerPendingText = await pageOwner.textContent('#card-pending-proposals');
+    assert.match(ownerPendingText, /Acuerdo externo \(WhatsApp\) · Pendiente confirmación/);
+    await pageOwner.locator('#card-pending-proposals [data-open-visit-detail]').first().click();
+    await pageOwner.waitForSelector('[data-accept-digital]');
+    assert.ok((await pageOwner.locator('[data-open-change-for]').count()) >= 1);
+    await pageOwner.click('[data-accept-digital]');
+    await pageOwner.waitForFunction(() =>
+      document.querySelector('#visit-detail-backdrop')?.innerText.includes('Confirmación digital')
+    );
+    await pageOwner.click('#btn-close-visit-detail');
 
     // 3. IPHONE SAFARI / WEBKIT COMPATIBILITY (390px)
     const ctxIphone = await webkitBrowser.newContext({

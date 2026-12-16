@@ -430,8 +430,14 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
       if (table === 'household_members') {
         if (req.method === 'GET') {
           const eqHh = url.searchParams.get('household_id')?.replace(/^eq\./, '');
+          const eqUser = url.searchParams.get('user_id')?.replace(/^eq\./, '');
+          const eqStatus = url.searchParams.get('status')?.replace(/^eq\./, '');
           const rows = db.household_members.filter(
-            (m) => (m.user_id === uid || isHouseholdMember(m.household_id, uid)) && (!eqHh || m.household_id === eqHh)
+            (m) =>
+              (m.user_id === uid || isHouseholdMember(m.household_id, uid)) &&
+              (!eqHh || m.household_id === eqHh) &&
+              (!eqUser || m.user_id === eqUser) &&
+              (!eqStatus || m.status === eqStatus)
           );
           sendJson(res, 200, rows);
           return;
@@ -620,9 +626,9 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
             return;
           }
           if (!isHouseholdOwner(body.household_id, uid)) {
-            if (body.status !== 'confirmed' || body.confirmation_origin !== 'external') {
+            if (body.status !== 'proposed' || body.confirmation_origin !== 'external' || body.confirmed_by != null) {
               sendJson(res, 403, {
-                message: 'Solo el propietario puede crear propuestas internas de visita. Como miembro puedes registrar acuerdos externos confirmados.',
+                message: 'Como miembro solo puedes registrar acuerdos externos pendientes para que el propietario los confirme, rechace o proponga cambios.',
               });
               return;
             }
@@ -664,9 +670,13 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
               });
               return;
             }
-            if (!['proposed', 'change_requested'].includes(target.status) || !['confirmed', 'rejected'].includes(body.status)) {
+            if (
+              !['proposed', 'change_requested'].includes(target.status) ||
+              !['confirmed', 'rejected'].includes(body.status) ||
+              (body.status === 'confirmed' && body.confirmation_origin !== 'digital')
+            ) {
               sendJson(res, 403, {
-                message: 'Como miembro solo puedes aceptar o rechazar una propuesta pendiente.',
+                message: 'Como miembro solo puedes aceptar digitalmente o rechazar una propuesta pendiente.',
               });
               return;
             }
@@ -721,7 +731,7 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
             sendJson(res, 403, { message: 'new row violates row-level security policy for table "visit_versions"' });
             return;
           }
-          if (!isHouseholdOwner(parent.household_id, uid) && (body.version_number !== 1 || body.status_at_creation !== 'confirmed')) {
+          if (!isHouseholdOwner(parent.household_id, uid) && (body.version_number !== 1 || body.status_at_creation !== 'proposed' || parent.confirmation_origin !== 'external')) {
             sendJson(res, 403, { message: 'Los miembros no pueden proponer ni editar versiones de propuestas internas.' });
             return;
           }
@@ -748,7 +758,7 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
             sendJson(res, 403, { message: 'new row violates row-level security policy for table "visit_events"' });
             return;
           }
-          if (!isHouseholdOwner(parent.household_id, uid) && !['accepted_digital', 'accepted_external', 'rejected'].includes(body.action)) {
+          if (!isHouseholdOwner(parent.household_id, uid) && !['accepted_digital', 'rejected', 'sent_proposal'].includes(body.action)) {
             sendJson(res, 403, { message: 'Acción de historial no permitida para rol miembro.' });
             return;
           }
@@ -1134,7 +1144,7 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
         const startMs = Date.parse(`${body.p_start_date}T00:00:00Z`);
         const endMs = Date.parse(`${body.p_end_date}T00:00:00Z`);
         const baseMs = Date.parse(`${cycle.start_date}T00:00:00Z`);
-        for (let cur = startMs; cur <= endMs && out.length < 62; cur += 86400000) {
+        for (let cur = startMs; cur <= endMs && out.length < 100; cur += 86400000) {
           const dStr = new Date(cur).toISOString().slice(0, 10);
           const diff = Math.round((cur - baseMs) / 86400000);
           const cDay = (((diff % 8) + 8) % 8) + 1;
@@ -1159,20 +1169,20 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
           sendJson(res, 200, []);
           return;
         }
-        const labels = { morning: 'Mañana', afternoon: 'Tarde', night: 'Noche', off: 'Libre' };
+        const labels = { morning: 'Mañana', afternoon: 'Tarde', night: 'Noche', off: 'Libre', holiday: 'Feriado' };
         const out = [];
         const startMs = Date.parse(`${body.p_start_date}T00:00:00Z`);
         const endMs = Date.parse(`${body.p_end_date}T00:00:00Z`);
         const baseMs = Date.parse(`${cycle.start_date}T00:00:00Z`);
-        for (let cur = startMs; cur <= endMs && out.length < 62; cur += 86400000) {
+        for (let cur = startMs; cur <= endMs && out.length < 100; cur += 86400000) {
           const dStr = new Date(cur).toISOString().slice(0, 10);
           const diff = Math.round((cur - baseMs) / 86400000);
           const cDay = (((diff % 8) + 8) % 8) + 1;
           const cNum = Math.floor(diff / 8) + 1;
           let st = cDay <= 6 ? cycle.pattern_days[cDay - 1]?.shiftType || 'morning' : 'off';
           let lbl = st === 'custom' ? cycle.pattern_days[cDay - 1]?.label || 'Turno especial' : labels[st] || 'Turno';
-          let startT = st === 'off' ? '' : cycle.pattern_days[cDay - 1]?.startTime || '';
-          let endT = st === 'off' ? '' : cycle.pattern_days[cDay - 1]?.endTime || '';
+          let startT = st === 'off' || st === 'holiday' ? '' : cycle.pattern_days[cDay - 1]?.startTime || '';
+          let endT = st === 'off' || st === 'holiday' ? '' : cycle.pattern_days[cDay - 1]?.endTime || '';
           let notes = '';
           let hasCorr = false;
           let hasEx = false;
@@ -1183,8 +1193,8 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
             hasCorr = true;
             st = corr.shift_type;
             lbl = st === 'custom' ? corr.custom_label || 'Turno especial' : labels[st] || 'Turno';
-            startT = corr.start_time || '';
-            endT = corr.end_time || '';
+            startT = st === 'off' || st === 'holiday' ? '' : corr.start_time || '';
+            endT = st === 'off' || st === 'holiday' ? '' : corr.end_time || '';
             notes = corr.notes || '';
           }
 
@@ -1192,23 +1202,23 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
           if (ex) {
             hasEx = true;
             exKind = ex.kind;
-            st = ex.shift_type;
+            st = ex.kind === 'holiday' ? 'holiday' : ex.shift_type;
             lbl =
               ex.kind === 'vacation'
                 ? 'Vacaciones'
                 : ex.kind === 'permit'
                 ? 'Permiso'
-                : ex.kind === 'holiday'
+                : ex.kind === 'holiday' || st === 'holiday'
                 ? 'Feriado'
                 : st === 'custom'
                 ? ex.custom_label || 'Turno especial'
                 : labels[st] || 'Libre';
-            startT = st === 'off' ? '' : ex.start_time || '';
-            endT = st === 'off' ? '' : ex.end_time || '';
+            startT = st === 'off' || st === 'holiday' ? '' : ex.start_time || '';
+            endT = st === 'off' || st === 'holiday' ? '' : ex.end_time || '';
             notes = ex.notes || notes;
           }
 
-          const isWork = st !== 'off';
+          const isWork = st !== 'off' && st !== 'holiday';
           if (mode === 'availability_only') {
             out.push({
               shift_date: dStr,

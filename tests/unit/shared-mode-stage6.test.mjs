@@ -229,7 +229,8 @@ test('Full Etapa 6 lifecycle: invitations, security checks, shared visits, shift
       },
       { config: cfg }
     );
-    assert.equal(extFromMember.status, 'confirmed');
+    assert.equal(extFromMember.status, 'proposed');
+    assert.equal(extFromMember.confirmation_origin, 'external');
     assert.equal(extFromMember.external_recorded_by, mama.userId);
 
     // 4. Privacy of work shifts: Mamá sees 0 rows in Papá's shift_cycles & 0 availability when 'none'

@@ -167,13 +167,23 @@ async function main() {
     assert.equal(await pageMember.locator('#card-shift-privacy').count(), 0);
     assert.equal(await pageMember.locator('#card-supabase-config').count(), 0);
 
-    // Owner reloads Visitas -> sees Member's external agreement synced with Member's name
+    // Owner reloads Visitas -> sees Member's pending external agreement, has confirm/reject/propose options, and confirms it
     await pageOwner.reload({ waitUntil: 'networkidle' });
     await pageOwner.click('.sidebar-rail [data-nav="visitas"]');
+    await pageOwner.waitForSelector('#card-pending-proposals [data-open-visit-detail]');
+    const pendingText = await pageOwner.textContent('#card-pending-proposals');
+    assert.match(pendingText, /Acuerdo externo \(WhatsApp\)/);
+    await pageOwner.locator('#card-pending-proposals [data-open-visit-detail]').first().click();
+    await pageOwner.waitForSelector('[data-accept-digital]');
+    assert.ok((await pageOwner.locator('[data-open-change-for]').count()) >= 1);
+    await pageOwner.click('[data-accept-digital]');
+    await pageOwner.waitForFunction(() =>
+      document.querySelector('#visit-detail-backdrop')?.innerText.includes('Confirmación digital')
+    );
+    await pageOwner.click('#btn-close-visit-detail');
     await pageOwner.waitForSelector('#card-visits-history');
     const ownerHistory = await pageOwner.textContent('#card-visits-history');
-    assert.match(ownerHistory, /Acuerdo externo \(WhatsApp\)/);
-    assert.match(ownerHistory, /Registrado por Familiar/);
+    assert.match(ownerHistory, /Confirmación digital/);
 
     assert.deepEqual(ownerErrors, []);
     assert.deepEqual(memberErrors, []);

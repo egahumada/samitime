@@ -81,12 +81,12 @@ export function findNextWorkShift(fromDateStr, cycle, exceptionsMap, corrections
 
 function getShiftEventVisual(shiftInfo) {
   const st = shiftInfo.effective.shiftType;
-  if (st === 'off') {
+  if (st === 'off' || st === 'holiday') {
     return {
       filterCategory: 'free',
       colorClass: 'event-free',
       icon: 'leaf',
-      kindLabel: 'Día libre',
+      kindLabel: st === 'holiday' ? 'Feriado' : 'Día libre',
     };
   }
   if (st === 'morning') {

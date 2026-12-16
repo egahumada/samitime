@@ -1,5 +1,5 @@
 import { getSupabaseConfig } from '../config.js';
-import { SHIFT_TYPES, normalizePatternDays } from '../domain/shifts.js';
+import { SHIFT_TYPES, isOffShiftType, normalizePatternDays } from '../domain/shifts.js';
 import { logAuditEvent } from './supabase-db.js';
 
 async function shiftRestRequest(
@@ -159,7 +159,7 @@ export async function upsertShiftException(
   if (!cycleId) throw new Error('Configura primero tu ciclo 6x2 antes de registrar excepciones.');
   if (!exceptionDate) throw new Error('Selecciona la fecha de la excepción.');
 
-  const isOff = shiftType === 'off';
+  const isOff = isOffShiftType(shiftType) || kind === 'holiday';
   const payload = {
     user_id: userId,
     cycle_id: cycleId,
@@ -258,19 +258,21 @@ export async function upsertShiftCorrection(
   if (!userId) throw new Error('Sesión inválida.');
   if (!cycleId) throw new Error('Configura primero tu ciclo 6×2 antes de corregir turnos.');
   if (!correctionDate) throw new Error('Selecciona la fecha del turno a corregir.');
-  if (!shiftType || shiftType === 'off') {
-    throw new Error('Usa una excepción temporal si deseas marcar un día libre extraordinario.');
+  if (!shiftType) {
+    throw new Error('Selecciona el turno programado correcto.');
   }
 
   const preset = SHIFT_TYPES[shiftType] || SHIFT_TYPES.morning;
+  const resolvedType = SHIFT_TYPES[shiftType] ? shiftType : 'custom';
+  const isOff = isOffShiftType(resolvedType);
   const payload = {
     user_id: userId,
     cycle_id: cycleId,
     correction_date: correctionDate,
-    shift_type: SHIFT_TYPES[shiftType] ? shiftType : 'custom',
-    custom_label: shiftType === 'custom' ? String(customLabel || '').trim() : '',
-    start_time: String(startTime || preset.defaultStart).trim(),
-    end_time: String(endTime || preset.defaultEnd).trim(),
+    shift_type: resolvedType,
+    custom_label: resolvedType === 'custom' ? String(customLabel || '').trim() : '',
+    start_time: isOff ? '' : String(startTime || preset.defaultStart).trim(),
+    end_time: isOff ? '' : String(endTime || preset.defaultEnd).trim(),
     notes: String(notes || '').trim(),
   };
 

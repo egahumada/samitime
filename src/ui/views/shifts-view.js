@@ -6,6 +6,7 @@ import {
   formatDateShort,
   formatTimeRange,
   getShiftsSummary,
+  isOffShiftType,
   toLocalDateString,
 } from '../../domain/shifts.js';
 import { escapeHtml, iconSvg } from '../icons.js';
@@ -14,7 +15,7 @@ function shiftClass(shiftType) {
   if (shiftType === 'morning') return 'shift-morning';
   if (shiftType === 'afternoon') return 'shift-afternoon';
   if (shiftType === 'night') return 'shift-night';
-  if (shiftType === 'off') return 'shift-off';
+  if (shiftType === 'off' || shiftType === 'holiday') return 'shift-off';
   return 'shift-custom';
 }
 
@@ -26,10 +27,9 @@ export function renderExceptionModal(uiState, cycle) {
   const existingCorr = uiState.existingCorrection || null;
 
   // Correction mode fields (A. Corregir turno programado)
-  const corrType =
-    uiState.corrShiftType ||
-    (existingCorr?.shift_type && existingCorr.shift_type !== 'off' ? existingCorr.shift_type : 'morning');
+  const corrType = uiState.corrShiftType || existingCorr?.shift_type || 'morning';
   const corrPreset = SHIFT_TYPES[corrType] || SHIFT_TYPES.morning;
+  const corrIsOff = isOffShiftType(corrType);
   const corrStart = uiState.corrStartTime ?? existingCorr?.start_time ?? corrPreset.defaultStart;
   const corrEnd = uiState.corrEndTime ?? existingCorr?.end_time ?? corrPreset.defaultEnd;
   const corrCustom = uiState.corrCustomLabel ?? existingCorr?.custom_label ?? '';
@@ -117,16 +117,24 @@ export function renderExceptionModal(uiState, cycle) {
                     : ''
                 }
 
-                <div class="grid-2">
-                  <div class="field">
-                    <label class="field-label" for="corr-start">Hora inicio</label>
-                    <input class="field-input" id="corr-start" name="startTime" type="time" value="${escapeHtml(corrStart)}" required />
-                  </div>
-                  <div class="field">
-                    <label class="field-label" for="corr-end">Hora término</label>
-                    <input class="field-input" id="corr-end" name="endTime" type="time" value="${escapeHtml(corrEnd)}" required />
-                  </div>
-                </div>
+                ${
+                  corrIsOff
+                    ? `
+                      <span class="field-hint">Este día quedará programado como <strong>${escapeHtml(corrPreset.label)}</strong> sin horario laboral.</span>
+                    `
+                    : `
+                      <div class="grid-2">
+                        <div class="field">
+                          <label class="field-label" for="corr-start">Hora inicio</label>
+                          <input class="field-input" id="corr-start" name="startTime" type="time" value="${escapeHtml(corrStart)}" required />
+                        </div>
+                        <div class="field">
+                          <label class="field-label" for="corr-end">Hora término</label>
+                          <input class="field-input" id="corr-end" name="endTime" type="time" value="${escapeHtml(corrEnd)}" required />
+                        </div>
+                      </div>
+                    `
+                }
                 <span class="field-hint">Esta corrección NO marca el día como excepción ni altera tus visitas confirmadas.</span>
 
                 <div class="field">
@@ -176,6 +184,7 @@ export function renderExceptionModal(uiState, cycle) {
                         <label class="field-label" for="ex-shift-type">Turno excepcional</label>
                         <select class="field-input" id="ex-shift-type" name="shiftType">
                           ${Object.values(SHIFT_TYPES)
+                            .filter((t) => !t.isOff)
                             .map(
                               (t) => `<option value="${t.id}" ${shiftType === t.id ? 'selected' : ''}>${escapeHtml(t.label)}</option>`
                             )
@@ -293,10 +302,12 @@ function renderCycleConfigurator(cycle, uiState) {
             .map((day, idx) => {
               const type = day.shiftType || 'morning';
               const isCustom = type === 'custom';
+              const isDayOff = isOffShiftType(type);
+              const dayKindTag = type === 'holiday' ? 'Feriado' : isDayOff ? 'Libre' : 'Laboral';
               return `
                 <div class="cycle-day-card" data-cycle-day="${idx + 1}">
                   <div class="cycle-day-header">
-                    <strong>Día ${idx + 1} (Laboral)</strong>
+                    <strong>Día ${idx + 1} (${dayKindTag})</strong>
                     <span class="shift-badge ${shiftClass(type)}">
                       ${escapeHtml(isCustom ? day.label || 'Otro' : SHIFT_TYPES[type]?.label || 'Mañana')}
                     </span>
@@ -314,29 +325,39 @@ function renderCycleConfigurator(cycle, uiState) {
                       </select>
                     </div>
 
-                    <div class="field">
-                      <label class="field-label" for="day-start-${idx}">Inicio</label>
-                      <input
-                        class="field-input"
-                        id="day-start-${idx}"
-                        name="start_${idx}"
-                        type="time"
-                        value="${escapeHtml(day.startTime || '07:00')}"
-                        required
-                      />
-                    </div>
+                    ${
+                      isDayOff
+                        ? `
+                          <div class="field" style="grid-column:span 2;justify-content:center;">
+                            <span class="field-hint" style="margin:0;">Sin horario laboral (${escapeHtml(dayKindTag)}).</span>
+                          </div>
+                        `
+                        : `
+                          <div class="field">
+                            <label class="field-label" for="day-start-${idx}">Inicio</label>
+                            <input
+                              class="field-input"
+                              id="day-start-${idx}"
+                              name="start_${idx}"
+                              type="time"
+                              value="${escapeHtml(day.startTime || '07:00')}"
+                              required
+                            />
+                          </div>
 
-                    <div class="field">
-                      <label class="field-label" for="day-end-${idx}">Término</label>
-                      <input
-                        class="field-input"
-                        id="day-end-${idx}"
-                        name="end_${idx}"
-                        type="time"
-                        value="${escapeHtml(day.endTime || '15:00')}"
-                        required
-                      />
-                    </div>
+                          <div class="field">
+                            <label class="field-label" for="day-end-${idx}">Término</label>
+                            <input
+                              class="field-input"
+                              id="day-end-${idx}"
+                              name="end_${idx}"
+                              type="time"
+                              value="${escapeHtml(day.endTime || '15:00')}"
+                              required
+                            />
+                          </div>
+                        `
+                    }
                   </div>
 
                   ${

@@ -292,9 +292,19 @@ test('Pre-Stage 8 Roles & Permissions: Owner (egahumada@gmail.com) vs Invited Me
       },
       { config: cfg }
     );
-    assert.equal(extByMember.status, 'confirmed');
+    assert.equal(extByMember.status, 'proposed');
     assert.equal(extByMember.confirmation_origin, 'external');
     assert.equal(extByMember.external_recorded_by, member.userId);
+
+    // Owner confirms Member's pending external agreement
+    const wsPreConfirm = await getVisitsWorkspaceData(ownerSession, { householdId: owner.householdId, config: cfg });
+    const confirmedByOwner = await acceptProposalDigital(
+      ownerSession,
+      extByMember,
+      wsPreConfirm.versionsByVisit[extByMember.id] || [],
+      { config: cfg }
+    );
+    assert.equal(confirmedByOwner.status, 'confirmed');
 
     const extByOwner = await registerExternalAgreement(
       ownerSession,
