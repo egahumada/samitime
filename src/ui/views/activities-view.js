@@ -343,6 +343,7 @@ function renderActivityExceptionModal(uiState) {
 }
 
 export function renderActivitiesView(state, uiState = {}) {
+  const isOwner = state.isHouseholdOwner !== false;
   const school = state.activities?.school || null;
   const pickups = state.activities?.pickups || [];
   const sportsActivities = state.activities?.sportsActivities || [];
@@ -375,28 +376,42 @@ export function renderActivitiesView(state, uiState = {}) {
           </button>
         </div>
         <p class="page-lead">
-          Configura horarios escolares, retiros, entrenamientos y partidos sin afectar ni crear visitas automáticamente.
+          ${
+            isOwner
+              ? 'Configura horarios escolares, retiros, entrenamientos y partidos sin afectar ni crear visitas automáticamente.'
+              : 'Consulta los horarios escolares, retiros, entrenamientos y partidos compartidos de Samuel.'
+          }
         </p>
       </div>
 
-      <div class="grid-2">
-        <button type="button" id="btn-config-school" class="btn btn-primary btn-block">
-          ${iconSvg('school', 20)}
-          <span>Configurar colegio</span>
-        </button>
-        <button type="button" id="btn-new-pickup" class="btn btn-soft btn-block">
-          ${iconSvg('clock', 20)}
-          <span>Registrar retiro</span>
-        </button>
-        <button type="button" id="btn-new-training" class="btn btn-secondary btn-block">
-          ${iconSvg('soccer', 20)}
-          <span>Nuevo entrenamiento</span>
-        </button>
-        <button type="button" id="btn-new-match" class="btn btn-outline btn-block">
-          ${iconSvg('trophy', 20)}
-          <span>Nuevo partido</span>
-        </button>
-      </div>
+      ${
+        isOwner
+          ? `
+            <div class="grid-2">
+              <button type="button" id="btn-config-school" class="btn btn-primary btn-block">
+                ${iconSvg('school', 20)}
+                <span>Configurar colegio</span>
+              </button>
+              <button type="button" id="btn-new-pickup" class="btn btn-soft btn-block">
+                ${iconSvg('clock', 20)}
+                <span>Registrar retiro</span>
+              </button>
+              <button type="button" id="btn-new-training" class="btn btn-secondary btn-block">
+                ${iconSvg('soccer', 20)}
+                <span>Nuevo entrenamiento</span>
+              </button>
+              <button type="button" id="btn-new-match" class="btn btn-outline btn-block">
+                ${iconSvg('trophy', 20)}
+                <span>Nuevo partido</span>
+              </button>
+            </div>
+          `
+          : `
+            <div class="alert-box status-success">
+              Modo consulta: las actividades escolares y deportivas son administradas por el propietario del hogar.
+            </div>
+          `
+      }
 
       ${
         preview.conflicts.length > 0
@@ -511,7 +526,7 @@ export function renderActivitiesView(state, uiState = {}) {
                           </div>
                         </div>
                         ${
-                          !isSusp
+                          isOwner && !isSusp
                             ? `
                               <div class="shift-row-actions">
                                 <button type="button" class="btn btn-outline btn-sm" data-edit-pickup="${escapeHtml(pk.id)}">Modificar</button>
@@ -563,15 +578,21 @@ export function renderActivitiesView(state, uiState = {}) {
                             ${act.team_category ? ` · ${escapeHtml(act.team_category)}` : ''}
                           </span>
                         </div>
-                        <div class="shift-row-actions">
-                          <button type="button" class="btn btn-outline btn-sm" data-edit-sport="${escapeHtml(act.id)}">Modificar</button>
-                          ${
-                            act.is_recurring
-                              ? `<button type="button" class="btn btn-soft btn-sm" data-ex-sport="${escapeHtml(act.id)}">Excepción</button>`
-                              : ''
-                          }
-                          <button type="button" class="btn btn-danger btn-sm" data-suspend-sport="${escapeHtml(act.id)}">Suspender</button>
-                        </div>
+                        ${
+                          isOwner
+                            ? `
+                              <div class="shift-row-actions">
+                                <button type="button" class="btn btn-outline btn-sm" data-edit-sport="${escapeHtml(act.id)}">Modificar</button>
+                                ${
+                                  act.is_recurring
+                                    ? `<button type="button" class="btn btn-soft btn-sm" data-ex-sport="${escapeHtml(act.id)}">Excepción</button>`
+                                    : ''
+                                }
+                                <button type="button" class="btn btn-danger btn-sm" data-suspend-sport="${escapeHtml(act.id)}">Suspender</button>
+                              </div>
+                            `
+                            : ''
+                        }
                       </div>
                     `;
                   })
@@ -597,10 +618,16 @@ export function renderActivitiesView(state, uiState = {}) {
                           </span>
                           ${ev.conflictWarning ? `<span class="exception-tag">${escapeHtml(ev.conflictWarning)}</span>` : ''}
                         </div>
-                        <div class="shift-row-actions">
-                          <button type="button" class="btn btn-outline btn-sm" data-edit-sport="${escapeHtml(ev.sourceEntityId)}">Modificar</button>
-                          <button type="button" class="btn btn-danger btn-sm" data-suspend-sport="${escapeHtml(ev.sourceEntityId)}">Suspender</button>
-                        </div>
+                        ${
+                          isOwner
+                            ? `
+                              <div class="shift-row-actions">
+                                <button type="button" class="btn btn-outline btn-sm" data-edit-sport="${escapeHtml(ev.sourceEntityId)}">Modificar</button>
+                                <button type="button" class="btn btn-danger btn-sm" data-suspend-sport="${escapeHtml(ev.sourceEntityId)}">Suspender</button>
+                              </div>
+                            `
+                            : ''
+                        }
                       </div>
                     `
                   )
@@ -646,10 +673,10 @@ export function renderActivitiesView(state, uiState = {}) {
         }
       </article>
 
-      ${renderSchoolModal(school, uiState)}
-      ${renderPickupModal(state, uiState)}
-      ${renderSportsModal(uiState)}
-      ${renderActivityExceptionModal(uiState)}
+      ${isOwner ? renderSchoolModal(school, uiState) : ''}
+      ${isOwner ? renderPickupModal(state, uiState) : ''}
+      ${isOwner ? renderSportsModal(uiState) : ''}
+      ${isOwner ? renderActivityExceptionModal(uiState) : ''}
     </section>
   `;
 }

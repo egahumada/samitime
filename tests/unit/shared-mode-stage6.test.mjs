@@ -13,7 +13,7 @@ import { saveSupabaseConfig, clearSupabaseConfig } from '../../src/config.js';
 import { signInWithPassword } from '../../src/services/supabase-auth.js';
 import { ensureIndividualWorkspace } from '../../src/services/supabase-db.js';
 import { getActiveShiftCycle, saveShiftCycle } from '../../src/services/shifts-db.js';
-import { createVisitProposal, acceptProposalDigital, getVisitsWorkspaceData } from '../../src/services/visits-db.js';
+import { createVisitProposal, acceptProposalDigital, getVisitsWorkspaceData, registerExternalAgreement } from '../../src/services/visits-db.js';
 import {
   cancelHouseholdInvitation,
   createHouseholdInvitation,
@@ -57,8 +57,8 @@ test('Invitation link/share formatting and availability summary strips all work 
     { availability_date: '2026-12-21', availability_status: 'available' },
     { availability_date: '2026-12-22', availability_status: 'unavailable' },
   ]);
-  assert.equal(availEvents[0].title, 'Disponible (Papá)');
-  assert.equal(availEvents[1].title, 'No disponible (Papá)');
+  assert.equal(availEvents[0].title, 'Disponible · Día libre (Propietario)');
+  assert.equal(availEvents[1].title, 'No disponible · Día laboral (Propietario)');
   assert.equal(availEvents[0].startTime, '');
   assert.equal(availEvents[1].startTime, '');
 });
@@ -189,11 +189,34 @@ test('Full Etapa 6 lifecycle: invitations, security checks, shared visits, shift
     assert.equal(accepted.confirmation_origin, 'digital');
     assert.equal(accepted.confirmed_by, mama.userId);
 
-    // Mamá creates proposal -> Papá accepts digitally; Mamá cannot self-accept
-    const visitFromMama = await createVisitProposal(
+    // Miembro NO puede crear propuestas internas; pero SÍ puede registrar acuerdos externos
+    await assert.rejects(
+      () =>
+        createVisitProposal(
+          sessionMama,
+          {
+            householdId: papa.householdId,
+            input: {
+              visitDate: '2026-12-23',
+              startTime: '14:00',
+              endTime: '19:00',
+              pickupPlace: 'Casa de la mamá',
+              dropoffPlace: 'Casa de la mamá',
+              pickupBy: 'Papá',
+              dropoffBy: 'Papá',
+            },
+          },
+          { config: cfg }
+        ),
+      /propietario/i
+    );
+
+    const extFromMember = await registerExternalAgreement(
       sessionMama,
       {
         householdId: papa.householdId,
+        channel: 'whatsapp',
+        communicatedBy: 'Acordado por WhatsApp',
         input: {
           visitDate: '2026-12-23',
           startTime: '14:00',
@@ -206,12 +229,8 @@ test('Full Etapa 6 lifecycle: invitations, security checks, shared visits, shift
       },
       { config: cfg }
     );
-    await assert.rejects(
-      () => acceptProposalDigital(sessionMama, visitFromMama, [], { config: cfg }),
-      /acuerdo externo/i
-    );
-    const acceptedByPapa = await acceptProposalDigital(sessionPapa, visitFromMama, [], { config: cfg });
-    assert.equal(acceptedByPapa.confirmed_by, papa.userId);
+    assert.equal(extFromMember.status, 'confirmed');
+    assert.equal(extFromMember.external_recorded_by, mama.userId);
 
     // 4. Privacy of work shifts: Mamá sees 0 rows in Papá's shift_cycles & 0 availability when 'none'
     assert.equal(await getActiveShiftCycle(sessionMama, { config: cfg }), null);

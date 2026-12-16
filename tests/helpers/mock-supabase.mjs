@@ -212,6 +212,22 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
     );
   }
 
+  function isHouseholdOwner(householdId, userId) {
+    const hh = db.households.find((h) => h.id === householdId);
+    if (!hh || hh.owner_id !== userId) return false;
+    return db.household_members.some(
+      (m) => m.household_id === householdId && m.user_id === userId && m.status === 'active' && m.role === 'owner'
+    );
+  }
+
+  function canManagePersonalShifts(userId) {
+    return !db.household_members.some((m) => {
+      if (m.user_id !== userId || m.status !== 'active' || m.role === 'owner') return false;
+      const hh = db.households.find((h) => h.id === m.household_id);
+      return hh?.kind === 'family';
+    });
+  }
+
   function shareHousehold(userA, userB) {
     const setA = new Set(
       db.household_members.filter((m) => m.user_id === userA && m.status === 'active').map((m) => m.household_id)
@@ -460,7 +476,7 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
         }
         if (req.method === 'POST') {
           const body = await readBody(req);
-          if (body.user_id !== uid) {
+          if (body.user_id !== uid || !canManagePersonalShifts(uid) || (body.household_id && !isHouseholdOwner(body.household_id, uid))) {
             sendJson(res, 403, { message: 'new row violates row-level security policy for table "shift_cycles"' });
             return;
           }
@@ -478,7 +494,7 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
           const eqId = url.searchParams.get('id')?.replace(/^eq\./, '');
           const body = await readBody(req);
           const target = db.shift_cycles.find((c) => c.id === eqId && c.user_id === uid);
-          if (!target) {
+          if (!target || !canManagePersonalShifts(uid)) {
             sendJson(res, 200, []);
             return;
           }
@@ -487,6 +503,10 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
           return;
         }
         if (req.method === 'DELETE') {
+          if (!canManagePersonalShifts(uid)) {
+            sendJson(res, 403, { message: 'Solo el propietario puede eliminar turnos.' });
+            return;
+          }
           const eqId = url.searchParams.get('id')?.replace(/^eq\./, '');
           db.shift_cycles = db.shift_cycles.filter((c) => !(c.id === eqId && c.user_id === uid));
           sendJson(res, 204, {});
@@ -506,7 +526,7 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
         if (req.method === 'POST') {
           const body = await readBody(req);
           const ownsCycle = db.shift_cycles.some((c) => c.id === body.cycle_id && c.user_id === uid);
-          if (body.user_id !== uid || !ownsCycle) {
+          if (body.user_id !== uid || !ownsCycle || !canManagePersonalShifts(uid)) {
             sendJson(res, 403, { message: 'new row violates row-level security policy for table "shift_exceptions"' });
             return;
           }
@@ -553,6 +573,14 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
             sendJson(res, 400, { message: 'Una visita recién creada no puede confirmarse digitalmente.' });
             return;
           }
+          if (!isHouseholdOwner(body.household_id, uid)) {
+            if (body.status !== 'confirmed' || body.confirmation_origin !== 'external') {
+              sendJson(res, 403, {
+                message: 'Solo el propietario puede crear propuestas internas de visita. Como miembro puedes registrar acuerdos externos confirmados.',
+              });
+              return;
+            }
+          }
           const row = {
             id: crypto.randomUUID(),
             created_at: new Date().toISOString(),
@@ -572,6 +600,30 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
           if (!target) {
             sendJson(res, 200, []);
             return;
+          }
+          const isOwner = isHouseholdOwner(target.household_id, uid);
+          if (!isOwner) {
+            if (
+              (body.visit_date && body.visit_date !== target.visit_date) ||
+              (body.start_time && body.start_time !== target.start_time) ||
+              (body.end_time && body.end_time !== target.end_time) ||
+              (body.pickup_place && body.pickup_place !== target.pickup_place) ||
+              (body.dropoff_place && body.dropoff_place !== target.dropoff_place) ||
+              (body.pickup_by && body.pickup_by !== target.pickup_by) ||
+              (body.dropoff_by && body.dropoff_by !== target.dropoff_by) ||
+              (body.current_version_number && body.current_version_number !== target.current_version_number)
+            ) {
+              sendJson(res, 403, {
+                message: 'Los miembros no pueden modificar fechas, horarios ni condiciones de una propuesta del propietario.',
+              });
+              return;
+            }
+            if (!['proposed', 'change_requested'].includes(target.status) || !['confirmed', 'rejected'].includes(body.status)) {
+              sendJson(res, 403, {
+                message: 'Como miembro solo puedes aceptar o rechazar una propuesta pendiente.',
+              });
+              return;
+            }
           }
           if (target.status === 'confirmed' && body.status === 'confirmed') {
             if (
@@ -623,6 +675,10 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
             sendJson(res, 403, { message: 'new row violates row-level security policy for table "visit_versions"' });
             return;
           }
+          if (!isHouseholdOwner(parent.household_id, uid) && (body.version_number !== 1 || body.status_at_creation !== 'confirmed')) {
+            sendJson(res, 403, { message: 'Los miembros no pueden proponer ni editar versiones de propuestas internas.' });
+            return;
+          }
           const row = { id: crypto.randomUUID(), created_at: new Date().toISOString(), ...body };
           db.visit_versions.push(row);
           sendJson(res, 201, [row]);
@@ -646,6 +702,10 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
             sendJson(res, 403, { message: 'new row violates row-level security policy for table "visit_events"' });
             return;
           }
+          if (!isHouseholdOwner(parent.household_id, uid) && !['accepted_digital', 'accepted_external', 'rejected'].includes(body.action)) {
+            sendJson(res, 403, { message: 'Acción de historial no permitida para rol miembro.' });
+            return;
+          }
           const row = { id: crypto.randomUUID(), created_at: new Date().toISOString(), ...body };
           db.visit_events.push(row);
           emitVisitEventNotifications(row);
@@ -665,8 +725,8 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
         }
         if (req.method === 'POST') {
           const body = await readBody(req);
-          if (!isHouseholdMember(body.household_id, uid) || body.created_by !== uid) {
-            sendJson(res, 403, { message: 'new row violates row-level security policy for table "schools"' });
+          if (!isHouseholdOwner(body.household_id, uid) || body.created_by !== uid) {
+            sendJson(res, 403, { message: 'Solo el propietario del hogar puede gestionar actividades escolares.' });
             return;
           }
           const idx = db.schools.findIndex((s) => s.household_id === body.household_id);
@@ -694,8 +754,8 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
         }
         if (req.method === 'POST') {
           const body = await readBody(req);
-          if (!isHouseholdMember(body.household_id, uid) || body.created_by !== uid) {
-            sendJson(res, 403, { message: 'new row violates row-level security policy for table "school_pickups"' });
+          if (!isHouseholdOwner(body.household_id, uid) || body.created_by !== uid) {
+            sendJson(res, 403, { message: 'Solo el propietario del hogar puede gestionar retiros escolares.' });
             return;
           }
           const row = {
@@ -711,7 +771,7 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
         if (req.method === 'PATCH') {
           const eqId = url.searchParams.get('id')?.replace(/^eq\./, '');
           const body = await readBody(req);
-          const target = db.school_pickups.find((p) => p.id === eqId && isHouseholdMember(p.household_id, uid));
+          const target = db.school_pickups.find((p) => p.id === eqId && isHouseholdOwner(p.household_id, uid));
           if (!target) {
             sendJson(res, 200, []);
             return;
@@ -733,8 +793,8 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
         }
         if (req.method === 'POST') {
           const body = await readBody(req);
-          if (!isHouseholdMember(body.household_id, uid) || body.created_by !== uid) {
-            sendJson(res, 403, { message: 'new row violates row-level security policy for table "sports_activities"' });
+          if (!isHouseholdOwner(body.household_id, uid) || body.created_by !== uid) {
+            sendJson(res, 403, { message: 'Solo el propietario del hogar puede gestionar actividades deportivas.' });
             return;
           }
           const row = {
@@ -771,7 +831,7 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
         if (req.method === 'PATCH') {
           const eqId = url.searchParams.get('id')?.replace(/^eq\./, '');
           const body = await readBody(req);
-          const target = db.sports_activities.find((a) => a.id === eqId && isHouseholdMember(a.household_id, uid));
+          const target = db.sports_activities.find((a) => a.id === eqId && isHouseholdOwner(a.household_id, uid));
           if (!target) {
             sendJson(res, 200, []);
             return;
@@ -825,7 +885,7 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
           household_id: hh.id,
           invited_by: uid,
           invited_email: email,
-          role: body.p_role || 'member',
+          role: 'member',
           token_hash: tokenHash,
           status: 'pending',
           expires_at: expiresAt,
@@ -907,14 +967,14 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
         );
         if (existingMember) {
           existingMember.status = 'active';
-          existingMember.role = inv.role;
+          existingMember.role = 'member';
           existingMember.joined_at = new Date().toISOString();
         } else {
           db.household_members.push({
             id: crypto.randomUUID(),
             household_id: inv.household_id,
             user_id: uid,
-            role: inv.role,
+            role: 'member',
             status: 'active',
             joined_at: new Date().toISOString(),
           });
@@ -1044,8 +1104,8 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
         }
         if (req.method === 'POST') {
           const body = await readBody(req);
-          if (!isHouseholdMember(body.household_id, uid) || body.created_by !== uid) {
-            sendJson(res, 403, { message: 'new row violates row-level security policy for table "activity_exceptions"' });
+          if (!isHouseholdOwner(body.household_id, uid) || body.created_by !== uid) {
+            sendJson(res, 403, { message: 'Solo el propietario puede registrar excepciones de actividades.' });
             return;
           }
           const idx = db.activity_exceptions.findIndex(
@@ -1072,7 +1132,7 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
           db.activity_exceptions = db.activity_exceptions.filter(
             (ex) =>
               !(
-                isHouseholdMember(ex.household_id, uid) &&
+                isHouseholdOwner(ex.household_id, uid) &&
                 (!eqKind || ex.target_kind === eqKind) &&
                 (!eqTarget || ex.target_id === eqTarget) &&
                 (!eqDate || ex.exception_date === eqDate)

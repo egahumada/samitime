@@ -56,24 +56,24 @@ export function renderSettingsView(state, settingsUi = {}) {
         </p>
       </div>
 
-      <!-- MODALIDAD DE SAMITIME (ETAPA 6) -->
-      <article class="card" id="card-samitime-mode">
-        <div class="card-header">
-          <div>
-            <h2 class="card-title">Modalidad de SamiTime</h2>
-            <p class="card-muted">
-              La modalidad individual es predeterminada. El modo compartido se activa únicamente cuando la otra persona acepta tu invitación.
-            </p>
-          </div>
-          <span class="ev-pill ${isSharedActive ? 'event-visit-confirmed' : 'event-free'}">
-            ${isSharedActive ? 'Compartida activa' : 'Individual activa'}
-          </span>
-        </div>
+      <!-- MODALIDAD DE SAMITIME (SOLO PROPIETARIO) -->
+      ${
+        isOwner
+          ? `
+            <article class="card" id="card-samitime-mode">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Modalidad de SamiTime</h2>
+                  <p class="card-muted">
+                    La modalidad individual es predeterminada. El modo compartido se activa únicamente cuando la otra persona acepta tu invitación.
+                  </p>
+                </div>
+                <span class="ev-pill ${isSharedActive ? 'event-visit-confirmed' : 'event-free'}">
+                  ${isSharedActive ? 'Compartida activa' : 'Individual activa'}
+                </span>
+              </div>
 
-        <div class="theme-switch-group" role="group" aria-label="Modalidad de SamiTime">
-          ${
-            isOwner
-              ? `
+              <div class="theme-switch-group" role="group" aria-label="Modalidad de SamiTime">
                 <button
                   type="button"
                   class="theme-choice ${!wantsSharedFlow ? 'active' : ''}"
@@ -90,81 +90,70 @@ export function renderSettingsView(state, settingsUi = {}) {
                   ${iconSvg('visits', 20)}
                   <span>B. Compartida</span>
                 </button>
-              `
-              : `
-                <div class="theme-choice active" style="grid-column:span 2;cursor:default;">
-                  ${iconSvg('visits', 20)}
-                  <span>Modo compartido activo (solo lectura de modalidad)</span>
-                </div>
-              `
-          }
-        </div>
+              </div>
 
-        <div class="info-list">
-          <div class="info-row">
-            <span class="info-key">Estado actual</span>
-            <span class="info-val">
+              <div class="info-list">
+                <div class="info-row">
+                  <span class="info-key">Estado actual</span>
+                  <span class="info-val">
+                    ${
+                      isSharedActive
+                        ? `Modo compartido activo (${activeMembers.length} miembros autorizados)`
+                        : pendingInvitations.length > 0
+                        ? 'Modo individual (esperando aceptación de invitación)'
+                        : 'Modo individual (sin segunda cuenta requerida)'
+                    }
+                  </span>
+                </div>
+                <div class="info-row">
+                  <span class="info-key">Tu rol en ${escapeHtml(household?.name || 'este hogar')}</span>
+                  <span class="info-val">Propietario / Administrador</span>
+                </div>
+              </div>
+
               ${
                 isSharedActive
-                  ? `Modo compartido activo (${activeMembers.length} miembros autorizados)`
-                  : pendingInvitations.length > 0
-                  ? 'Modo individual (esperando aceptación de invitación)'
-                  : 'Modo individual (sin segunda cuenta requerida)'
+                  ? `
+                    <button type="button" id="btn-switch-individual" class="btn btn-danger btn-block">
+                      Volver a modo individual
+                    </button>
+                    <span class="field-hint">
+                      Revoca el acceso compartido conservando intactas todas tus visitas, actividades escolares, partidos e historial.
+                    </span>
+                  `
+                  : ''
               }
-            </span>
-          </div>
-          <div class="info-row">
-            <span class="info-key">Tu rol en ${escapeHtml(household?.name || 'este hogar')}</span>
-            <span class="info-val">${isOwner ? 'Propietario / Administrador' : 'Miembro autorizado (Madre)'}</span>
-          </div>
-        </div>
+            </article>
+          `
+          : ''
+      }
 
-        ${
-          isOwner && isSharedActive
-            ? `
-              <button type="button" id="btn-switch-individual" class="btn btn-danger btn-block">
-                Volver a modo individual
-              </button>
-              <span class="field-hint">
-                Revoca el acceso compartido conservando intactas todas tus visitas, actividades escolares, partidos e historial.
-              </span>
-            `
-            : ''
-        }
-      </article>
-
-      <!-- INVITAR Y GESTIONAR MIEMBROS -->
+      <!-- INVITAR Y GESTIONAR MIEMBROS (SOLO PROPIETARIO) -->
       ${
-        wantsSharedFlow || isSharedActive || members.length > 1 || invitations.length > 0
+        isOwner && (wantsSharedFlow || isSharedActive || members.length > 1 || invitations.length > 0)
           ? `
             <article class="card" id="card-members-management">
               <h2 class="card-title">Gestión de miembros e invitaciones</h2>
 
-              ${
-                isOwner
-                  ? `
-                    <form id="form-create-invitation" class="form-stack">
-                      <div class="field">
-                        <label class="field-label" for="invite-email">Invitar por correo electrónico</label>
-                        <input
-                          class="field-input"
-                          id="invite-email"
-                          name="invitedEmail"
-                          type="email"
-                          placeholder="correo.mama@ejemplo.com"
-                          required
-                        />
-                        <span class="field-hint">
-                          Se genera un token seguro de un solo uso vinculado exclusivamente a ese correo (vigencia 7 días). No hay envío automático de correo; podrás copiar o compartir el enlace por WhatsApp.
-                        </span>
-                      </div>
-                      <button type="submit" class="btn btn-primary btn-block" ${settingsUi.busy ? 'disabled' : ''}>
-                        ${settingsUi.busy ? 'Generando enlace…' : 'Generar enlace de invitación'}
-                      </button>
-                    </form>
-                  `
-                  : ''
-              }
+              <form id="form-create-invitation" class="form-stack">
+                <div class="field">
+                  <label class="field-label" for="invite-email">Invitar por correo electrónico</label>
+                  <input
+                    class="field-input"
+                    id="invite-email"
+                    name="invitedEmail"
+                    type="email"
+                    placeholder="correo.invitado@ejemplo.com"
+                    required
+                  />
+                  <span class="field-hint">
+                    Se genera un token seguro de un solo uso vinculado exclusivamente a ese correo (vigencia 7 días, rol Miembro con permisos limitados). Podrás copiar o compartir el enlace por WhatsApp.
+                  </span>
+                </div>
+                <button type="submit" class="btn btn-primary btn-block" ${settingsUi.busy ? 'disabled' : ''}>
+                  ${settingsUi.busy ? 'Generando enlace…' : 'Generar enlace de invitación'}
+                </button>
+              </form>
 
               ${
                 lastInviteLink
@@ -413,6 +402,10 @@ export function renderSettingsView(state, settingsUi = {}) {
                 <span class="info-val">${escapeHtml(userEmail)}</span>
               </div>
               <div class="info-row">
+                <span class="info-key">Rol asignado</span>
+                <span class="info-val">${isOwner ? 'Propietario' : 'Miembro (permisos limitados)'}</span>
+              </div>
+              <div class="info-row">
                 <span class="info-key">Espacio activo</span>
                 <span class="info-val">${escapeHtml(household?.name || 'Mi espacio personal')} (${escapeHtml(state.activeMode)})</span>
               </div>
@@ -486,27 +479,33 @@ export function renderSettingsView(state, settingsUi = {}) {
       </div>
 
       <div class="grid-2">
-        <article class="card">
-          <div class="card-header">
-            <h2 class="card-title">Conexión Supabase</h2>
-            <span class="status-pill ${state.supabaseStatus?.ok ? 'status-success' : 'status-warning'}">
-              ${escapeHtml(state.supabaseStatus?.message || 'Sin verificar')}
-            </span>
-          </div>
-          <div class="info-list">
-            <div class="info-row">
-              <span class="info-key">Project URL</span>
-              <span class="info-val">${escapeHtml(cfg.supabaseUrl || 'No configurada')}</span>
-            </div>
-            <div class="info-row">
-              <span class="info-key">Aislamiento RLS</span>
-              <span class="info-val">Activo por usuario / hogar</span>
-            </div>
-          </div>
-          <button type="button" id="btn-test-supabase" class="btn btn-soft btn-block">
-            Probar conexión ahora
-          </button>
-        </article>
+        ${
+          isOwner
+            ? `
+              <article class="card" id="card-supabase-config">
+                <div class="card-header">
+                  <h2 class="card-title">Conexión Supabase</h2>
+                  <span class="status-pill ${state.supabaseStatus?.ok ? 'status-success' : 'status-warning'}">
+                    ${escapeHtml(state.supabaseStatus?.message || 'Sin verificar')}
+                  </span>
+                </div>
+                <div class="info-list">
+                  <div class="info-row">
+                    <span class="info-key">Project URL</span>
+                    <span class="info-val">${escapeHtml(cfg.supabaseUrl || 'No configurada')}</span>
+                  </div>
+                  <div class="info-row">
+                    <span class="info-key">Aislamiento RLS</span>
+                    <span class="info-val">Activo por usuario / hogar</span>
+                  </div>
+                </div>
+                <button type="button" id="btn-test-supabase" class="btn btn-soft btn-block">
+                  Probar conexión ahora
+                </button>
+              </article>
+            `
+            : ''
+        }
 
         <article class="card">
           <h2 class="card-title">Seguridad y sesión</h2>

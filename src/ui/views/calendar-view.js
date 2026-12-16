@@ -190,6 +190,18 @@ function renderEventDetailModal(event, selectedDate) {
         </button>
       `;
     }
+  } else if (event.source === 'availability') {
+    const isAvail = m.availabilityStatus === 'available';
+    rowsHtml = `
+      <div class="info-row">
+        <span class="info-key">Disponibilidad</span>
+        <span class="info-val">${isAvail ? 'Día libre autorizado' : 'Día laboral autorizado (no disponible)'}</span>
+      </div>
+      <div class="info-row">
+        <span class="info-key">Privacidad</span>
+        <span class="info-val">Solo lectura (los horarios y notas laborales son privados del propietario)</span>
+      </div>
+    `;
   } else if (event.filterCategory === 'soccer') {
     rowsHtml = `
       <div class="info-row">

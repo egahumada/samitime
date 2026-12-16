@@ -155,3 +155,21 @@ test('Etapa 7 SQL defines notifications and notification_preferences with strict
   assert.match(rlsTest7, /public\.notification_preferences/);
   assert.match(rlsTest7, /rollback;/i);
 });
+
+test('Pre-Stage 8 SQL defines protected is_household_owner, member restrictions, and strict RLS', () => {
+  const sql8 = fs.readFileSync(path.join(ROOT, 'supabase/013_pre_etapa8_roles_rls.sql'), 'utf8');
+  const lower8 = sql8.toLowerCase();
+
+  assert.match(lower8, /is_household_owner/);
+  assert.match(lower8, /can_manage_personal_shifts/);
+  assert.match(lower8, /enforce_visit_integrity/);
+  assert.match(lower8, /enforce_visit_child_permissions/);
+  assert.match(lower8, /enforce_activity_household_integrity/);
+  assert.match(lower8, /schools_insert_owner/);
+  assert.match(lower8, /sports_activities_insert_owner/);
+  assert.equal(/using\s*\(\s*true\s*\)/i.test(sql8), false);
+
+  const rlsTest8 = fs.readFileSync(path.join(ROOT, 'supabase/014_pre_etapa8_roles_rls_test.sql'), 'utf8');
+  assert.match(rlsTest8, /egahumada@gmail\.com/);
+  assert.match(rlsTest8, /rollback;/i);
+});

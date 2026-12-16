@@ -105,7 +105,7 @@ export function renderHomeView(state) {
           <p class="card-muted">
             ${
               isShared && !isOwner
-                ? `${escapeHtml(personalHousehold?.name || 'Hogar familiar')} comparte visitas y actividades escolares/deportivas. Puedes aceptar, rechazar o proponer cambios en visitas.`
+                ? `${escapeHtml(personalHousehold?.name || 'Hogar familiar')} comparte disponibilidad autorizada, visitas y actividades de Samuel. Puedes aceptar o rechazar propuestas y registrar acuerdos externos.`
                 : isShared
                 ? `${escapeHtml(personalHousehold?.name || 'Hogar familiar')} comparte visitas y actividades autorizadas. Los horarios laborales detallados siguen siendo privados.`
                 : `${escapeHtml(personalHousehold?.name || 'Mi espacio personal')} está configurado de forma privada. Puedes activar el modo compartido desde Configuración cuando desees.`

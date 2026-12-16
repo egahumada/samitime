@@ -290,7 +290,7 @@ export async function registerExternalAgreement(
     visit = null,
     input = null,
     channel = 'whatsapp',
-    communicatedBy = 'Mamá de Samuel',
+    communicatedBy = '',
     notes = '',
   },
   options = {}

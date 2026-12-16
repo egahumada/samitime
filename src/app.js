@@ -53,6 +53,7 @@ import {
 import {
   buildVisitShareText,
   calculateVisitDuration,
+  detectExternalAgreementConflicts,
   resolvePlaceValue,
   resolveTransferPerson,
 } from './domain/visits.js';
@@ -204,6 +205,10 @@ let settingsUiState = {
 function getCurrentHouseholdId() {
   const st = getState();
   return st.activeHousehold?.id || st.households?.[0]?.id || null;
+}
+
+function isCurrentUserOwner() {
+  return getState().isHouseholdOwner !== false;
 }
 
 function capturePendingInviteFromUrl() {
@@ -620,13 +625,13 @@ function bindEvents() {
     try {
       const session = await signInWithPassword({ email, password, remember });
       authUiState = { mode: 'login', busy: false, feedback: null, email: '', canResend: false };
+      navigateTo('inicio');
       await hydrateAuthenticatedUser(session);
-      await logAuditEvent(session, {
+      logAuditEvent(session, {
         householdId: getCurrentHouseholdId(),
         action: 'auth.login',
         entityType: 'session',
       }).catch(() => {});
-      navigateTo('inicio');
       showToast('Sesión iniciada correctamente.');
     } catch (err) {
       const needsConfirm = err.message.toLowerCase().includes('confirmar tu correo');
@@ -1345,19 +1350,51 @@ function bindVisitsEvents() {
   syncCustomVisibility('visit-dropoff-by-preset', 'visit-dropoff-by-custom', 'Otra persona');
 
   const updateDurationPreview = () => {
+    const dateVal = document.getElementById('visit-date')?.value;
     const startVal = document.getElementById('visit-start')?.value;
     const endVal = document.getElementById('visit-end')?.value;
     const box = document.getElementById('visit-duration-preview');
-    if (!box || !startVal || !endVal) return;
-    try {
-      const dur = calculateVisitDuration(startVal, endVal);
-      box.className = 'alert-box status-success';
-      box.textContent = `Duración estimada: ${dur.formatted}`;
-    } catch (err) {
-      box.className = 'alert-box status-error';
-      box.textContent = err.message;
+    if (box && startVal && endVal) {
+      try {
+        const dur = calculateVisitDuration(startVal, endVal);
+        box.className = 'alert-box status-success';
+        box.textContent = `Duración estimada: ${dur.formatted}`;
+      } catch (err) {
+        box.className = 'alert-box status-error';
+        box.textContent = err.message;
+      }
+    }
+
+    const conflictBox = document.getElementById('external-conflict-preview');
+    if (conflictBox && dateVal && startVal && endVal) {
+      const st = getState();
+      const existingVisitId = document.querySelector('#form-visit-proposal [name="existingVisitId"]')?.value || null;
+      const warnings = detectExternalAgreementConflicts({
+        visitDate: dateVal,
+        startTime: startVal,
+        endTime: endVal,
+        existingVisits: st.visits?.items || [],
+        school: st.activities?.school || null,
+        pickups: st.activities?.pickups || [],
+        sportsActivities: st.activities?.sportsActivities || [],
+        activityExceptions: st.activities?.activityExceptions || [],
+        excludeVisitId: existingVisitId,
+      });
+      if (warnings.length > 0) {
+        conflictBox.className = 'alert-box status-warning';
+        conflictBox.replaceChildren();
+        for (const w of warnings) {
+          const line = document.createElement('div');
+          line.textContent = w;
+          conflictBox.appendChild(line);
+        }
+      } else {
+        conflictBox.className = 'sr-only';
+        conflictBox.textContent = '';
+      }
     }
   };
+  document.getElementById('visit-date')?.addEventListener('change', updateDurationPreview);
   document.getElementById('visit-start')?.addEventListener('change', updateDurationPreview);
   document.getElementById('visit-end')?.addEventListener('change', updateDurationPreview);
 
@@ -1372,6 +1409,10 @@ function bindVisitsEvents() {
 
     const form = new FormData(e.currentTarget);
     const submitKind = e.submitter?.getAttribute('data-submit-kind') || String(form.get('formMode') || 'send');
+    if (submitKind !== 'external' && !isCurrentUserOwner()) {
+      showToast('Solo el propietario puede crear o modificar propuestas internas.', { variant: 'error' });
+      return;
+    }
     const existingVisitId = String(form.get('existingVisitId') || '');
     const existingVisit = existingVisitId
       ? (visits?.items || []).find((v) => v.id === existingVisitId) || null
@@ -1593,6 +1634,10 @@ function bindVisitsEvents() {
 
   document.querySelectorAll('[data-cancel-visit]').forEach((btn) => {
     btn.addEventListener('click', async () => {
+      if (!isCurrentUserOwner()) {
+        showToast('Solo el propietario puede cancelar visitas.', { variant: 'error' });
+        return;
+      }
       const id = btn.getAttribute('data-cancel-visit');
       const visit = (getState().visits?.items || []).find((v) => v.id === id);
       const reason = document.getElementById('visit-action-reason')?.value || '';
@@ -1688,6 +1733,10 @@ function bindActivitiesEvents() {
 
   document.getElementById('form-school-config')?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (!isCurrentUserOwner()) {
+      showToast('Solo el propietario puede modificar actividades escolares.', { variant: 'error' });
+      return;
+    }
     const { session } = getState();
     const householdId = getCurrentHouseholdId();
     if (!session || !householdId) return;
@@ -1762,6 +1811,10 @@ function bindActivitiesEvents() {
 
   document.getElementById('form-school-pickup')?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (!isCurrentUserOwner()) {
+      showToast('Solo el propietario puede gestionar retiros escolares.', { variant: 'error' });
+      return;
+    }
     const { session } = getState();
     const householdId = getCurrentHouseholdId();
     if (!session || !householdId) return;
@@ -1858,6 +1911,10 @@ function bindActivitiesEvents() {
 
   document.getElementById('form-sport-activity')?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (!isCurrentUserOwner()) {
+      showToast('Solo el propietario puede gestionar actividades deportivas.', { variant: 'error' });
+      return;
+    }
     const { session, activities } = getState();
     const householdId = getCurrentHouseholdId();
     if (!session || !householdId) return;
@@ -1968,6 +2025,10 @@ function bindActivitiesEvents() {
 
   document.getElementById('form-activity-exception')?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (!isCurrentUserOwner()) {
+      showToast('Solo el propietario puede registrar excepciones de actividades.', { variant: 'error' });
+      return;
+    }
     const { session } = getState();
     const householdId = getCurrentHouseholdId();
     if (!session || !householdId) return;

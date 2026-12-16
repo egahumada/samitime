@@ -144,7 +144,7 @@ export function renderExportModal(state, calendarUi = {}, exportUi = {}) {
                   <span class="field-hint">
                     ${
                       audience === 'family'
-                        ? 'Los turnos laborales privados del padre NO aparecen en esta exportación.'
+                        ? 'Los turnos laborales privados del propietario NO aparecen en esta exportación.'
                         : 'Solo para tu archivo personal. Al compartir por WhatsApp se omitirán siempre tus turnos laborales.'
                     }
                   </span>

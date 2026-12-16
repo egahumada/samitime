@@ -7,6 +7,7 @@ import {
   buildVisitShareText,
   calculateVisitDuration,
   canUserDigitallyAccept,
+  detectExternalAgreementConflicts,
   formatVisitTimeWindow,
   getConfirmationOriginBadge,
   partitionVisitsForDashboard,
@@ -37,7 +38,7 @@ function renderDurationPreview(startTime, endTime) {
   }
 }
 
-function renderVisitFormModal(uiState) {
+function renderVisitFormModal(uiState, state = {}) {
   if (!uiState?.formMode) return '';
   const mode = uiState.formMode; // 'proposal' | 'external' | 'change'
   const base = uiState.formDraft || {};
@@ -51,6 +52,21 @@ function renderVisitFormModal(uiState) {
   const dropoffPlace = splitPlaceForForm(base.dropoffPlace || 'Casa de la mamá');
   const pickupBy = splitPersonForForm(base.pickupBy || 'Papá', 'Papá');
   const dropoffBy = splitPersonForForm(base.dropoffBy || 'Papá', 'Papá');
+
+  const externalConflicts =
+    mode === 'external'
+      ? detectExternalAgreementConflicts({
+          visitDate,
+          startTime,
+          endTime,
+          existingVisits: state.visits?.items || [],
+          school: state.activities?.school || null,
+          pickups: state.activities?.pickups || [],
+          sportsActivities: state.activities?.sportsActivities || [],
+          activityExceptions: state.activities?.activityExceptions || [],
+          excludeVisitId: base.existingVisitId || null,
+        })
+      : [];
 
   const title =
     mode === 'external'
@@ -66,7 +82,7 @@ function renderVisitFormModal(uiState) {
       <div class="modal-card">
         <div class="card-header">
           <div>
-            <span class="page-eyebrow">${mode === 'external' ? 'Modo individual · Acuerdo externo' : 'Propuesta con Samuel'}</span>
+            <span class="page-eyebrow">${mode === 'external' ? 'Acuerdo externo confirmado · Ambos roles' : 'Propuesta interna del propietario'}</span>
             <h2 id="visit-form-title" class="card-title" style="margin-top:6px;">${escapeHtml(title)}</h2>
           </div>
           <button type="button" class="icon-btn" id="btn-close-visit-form" aria-label="Cerrar formulario">✕</button>
@@ -180,16 +196,20 @@ function renderVisitFormModal(uiState) {
                     </select>
                   </div>
                   <div class="field">
-                    <label class="field-label" for="visit-ext-by">Quién comunicó la aceptación</label>
+                    <label class="field-label" for="visit-ext-by">Con quién se acordó / comunicó</label>
                     <input
                       class="field-input"
                       id="visit-ext-by"
                       name="externalCommunicatedBy"
                       type="text"
-                      value="${escapeHtml(base.externalCommunicatedBy || 'Mamá de Samuel')}"
+                      value="${escapeHtml(base.externalCommunicatedBy || '')}"
+                      placeholder="Ej. Conversado por WhatsApp"
                       required
                     />
                   </div>
+                </div>
+                <div id="external-conflict-preview" class="${externalConflicts.length > 0 ? 'alert-box status-warning' : 'sr-only'}">
+                  ${externalConflicts.map((w) => `<div>${escapeHtml(w)}</div>`).join('')}
                 </div>
               `
               : ''
@@ -336,6 +356,7 @@ function renderVisitDetailModal(state, uiState) {
   const events = state.visits?.eventsByVisit?.[visit.id] || [];
   const actorNames = state.visits?.actorNames || {};
   const userId = state.session?.user?.id || '';
+  const isOwner = state.isHouseholdOwner !== false;
 
   const duration = calculateVisitDuration(visit.start_time, visit.end_time);
   const canDigitalAccept = canUserDigitallyAccept(visit, versions, userId);
@@ -407,14 +428,14 @@ function renderVisitDetailModal(state, uiState) {
           </button>
 
           ${
-            visit.status === 'draft'
+            isOwner && visit.status === 'draft'
               ? `<button type="button" class="btn btn-primary btn-sm" data-send-draft="${escapeHtml(visit.id)}">Enviar propuesta</button>`
               : ''
           }
 
           ${
             canDigitalAccept
-              ? `<button type="button" class="btn btn-primary btn-sm" data-accept-digital="${escapeHtml(visit.id)}">Aceptar digitalmente</button>`
+              ? `<button type="button" class="btn btn-primary btn-sm" data-accept-digital="${escapeHtml(visit.id)}">Aceptar propuesta</button>`
               : ''
           }
 
@@ -429,10 +450,10 @@ function renderVisitDetailModal(state, uiState) {
           }
 
           ${
-            !isTerminal
+            isOwner && !isTerminal
               ? `
                 <button type="button" class="btn btn-outline btn-sm" data-open-change-for="${escapeHtml(visit.id)}">
-                  ${visit.status === 'confirmed' ? 'Proponer cambio' : 'Solicitar cambio'}
+                  ${visit.status === 'confirmed' ? 'Proponer cambio' : 'Modificar propuesta'}
                 </button>
               `
               : ''
@@ -440,24 +461,24 @@ function renderVisitDetailModal(state, uiState) {
         </div>
 
         ${
-          isPending && !canDigitalAccept
+          isPending && !canDigitalAccept && isOwner
             ? `
               <p class="field-hint" style="margin:0;">
-                En modo individual (o siendo autor de esta versión), utiliza <strong>Registrar acuerdo externo</strong> cuando la madre confirme por WhatsApp o llamada.
+                En modo individual (o siendo autor de esta versión), utiliza <strong>Registrar acuerdo externo</strong> cuando se confirme por WhatsApp o llamada.
               </p>
             `
             : ''
         }
 
         ${
-          !isTerminal
+          !isTerminal && (isOwner || isPending)
             ? `
               <details class="config-details">
-                <summary><span>Rechazar o cancelar visita</span></summary>
+                <summary><span>${isOwner ? 'Rechazar o cancelar visita' : 'Rechazar propuesta'}</span></summary>
                 <div class="form-stack">
                   <div class="field">
                     <label class="field-label" for="visit-action-reason">Motivo o comentario</label>
-                    <input class="field-input" id="visit-action-reason" type="text" placeholder="Ej. Cambio de planes o reprogramación" />
+                    <input class="field-input" id="visit-action-reason" type="text" placeholder="Ej. Cambio de planes o motivo de respuesta" />
                   </div>
                   <div class="grid-2">
                     ${
@@ -465,7 +486,11 @@ function renderVisitDetailModal(state, uiState) {
                         ? `<button type="button" class="btn btn-outline btn-sm" data-reject-visit="${escapeHtml(visit.id)}">Rechazar propuesta</button>`
                         : ''
                     }
-                    <button type="button" class="btn btn-danger btn-sm" data-cancel-visit="${escapeHtml(visit.id)}">Cancelar visita</button>
+                    ${
+                      isOwner
+                        ? `<button type="button" class="btn btn-danger btn-sm" data-cancel-visit="${escapeHtml(visit.id)}">Cancelar visita</button>`
+                        : ''
+                    }
                   </div>
                 </div>
               </details>
@@ -551,6 +576,7 @@ function renderVisitRow(visit, actorNames) {
 export function renderVisitsView(state, uiState = {}) {
   const visits = state.visits?.items || [];
   const actorNames = state.visits?.actorNames || {};
+  const isOwner = state.isHouseholdOwner !== false;
   const todayStr = toLocalDateString();
   const dashboard = partitionVisitsForDashboard(visits, todayStr);
   const historyFilter = uiState.historyFilter || 'all';
@@ -568,23 +594,38 @@ export function renderVisitsView(state, uiState = {}) {
   return `
     <section class="content-area" data-view="visitas">
       <div class="page-header">
-        <span class="page-eyebrow">Visitas y propuestas · Modo individual y compartido</span>
+        <span class="page-eyebrow">Visitas y acuerdos • ${isOwner ? 'Propietario' : 'Miembro autorizado'}</span>
         <h1 class="page-title">Visitas</h1>
         <p class="page-lead">
-          Propón fechas, registra acuerdos realizados por WhatsApp o llamada, y conserva el historial completo con Samuel.
+          ${
+            isOwner
+              ? 'Propón fechas, registra acuerdos realizados por WhatsApp o llamada, y conserva el historial completo con Samuel.'
+              : 'Consulta propuestas de visita, acéptalas o recházalas, registra acuerdos externos y revisa tus visitas confirmadas.'
+          }
         </p>
       </div>
 
-      <div class="grid-2">
-        <button type="button" id="btn-new-proposal" class="btn btn-primary btn-block">
-          ${iconSvg('visits', 20)}
-          <span>Nueva propuesta</span>
-        </button>
-        <button type="button" id="btn-new-external-visit" class="btn btn-soft btn-block">
-          ${iconSvg('check', 20)}
-          <span>Registrar acuerdo externo</span>
-        </button>
-      </div>
+      ${
+        isOwner
+          ? `
+            <div class="grid-2">
+              <button type="button" id="btn-new-proposal" class="btn btn-primary btn-block">
+                ${iconSvg('visits', 20)}
+                <span>Nueva propuesta</span>
+              </button>
+              <button type="button" id="btn-new-external-visit" class="btn btn-soft btn-block">
+                ${iconSvg('check', 20)}
+                <span>Registrar acuerdo externo</span>
+              </button>
+            </div>
+          `
+          : `
+            <button type="button" id="btn-new-external-visit" class="btn btn-primary btn-block">
+              ${iconSvg('check', 20)}
+              <span>Registrar acuerdo externo</span>
+            </button>
+          `
+      }
 
       <!-- 1. Próxima visita confirmada -->
       <article class="card card-hero" id="card-next-confirmed-visit">
@@ -707,7 +748,7 @@ export function renderVisitsView(state, uiState = {}) {
         }
       </article>
 
-      ${renderVisitFormModal(uiState)}
+      ${renderVisitFormModal(uiState, state)}
       ${renderVisitDetailModal(state, uiState)}
       ${renderShareModal(shareVisit)}
       ${renderConfirmedSummaryShareModal(visits, actorNames, Boolean(uiState.shareConfirmedOpen))}

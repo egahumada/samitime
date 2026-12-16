@@ -18,7 +18,7 @@ export const EXPORT_PERIODS = [
 export const EXPORT_AUDIENCES = [
   {
     id: 'family',
-    label: 'Para compartir con la mamá / familia',
+    label: 'Para compartir con miembros / familia',
     desc: 'Incluye únicamente visitas, colegio, retiros y fútbol. Excluye tus turnos laborales privados.',
   },
   {

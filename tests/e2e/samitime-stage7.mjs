@@ -227,25 +227,16 @@ async function runStage7DesktopE2E(appUrl, mock) {
     assert.equal(confirmedText.includes('07:00–15:00'), false);
     await pageMama.click('#btn-close-confirmed-share');
 
-    // Test 6b: Mamá rejects Proposal 2
+    // Test 6b: Mamá rejects Proposal 2 (and cannot cancel or edit proposals)
     await pageMama.click(`#card-pending-proposals [data-open-visit-detail]`);
     await pageMama.waitForSelector('#visit-detail-backdrop');
+    assert.equal(await pageMama.locator('[data-cancel-visit]').count(), 0);
+    assert.equal(await pageMama.locator('[data-open-change-for]').count(), 0);
     await pageMama.click('#visit-detail-backdrop .config-details summary');
     await pageMama.fill('#visit-action-reason', 'Tiene control médico');
     await pageMama.click('[data-reject-visit]');
     await pageMama.waitForFunction(() =>
       document.querySelector('#visit-detail-backdrop')?.innerText.includes('Rechazada')
-    );
-    await pageMama.click('#btn-close-visit-detail');
-
-    // Test 7a: Mamá cancels Proposal 3
-    await pageMama.click(`#card-pending-proposals [data-open-visit-detail]`);
-    await pageMama.waitForSelector('#visit-detail-backdrop');
-    await pageMama.click('#visit-detail-backdrop .config-details summary');
-    await pageMama.fill('#visit-action-reason', 'Reprogramamos');
-    await pageMama.click('[data-cancel-visit]');
-    await pageMama.waitForFunction(() =>
-      document.querySelector('#visit-detail-backdrop')?.innerText.includes('Cancelada')
     );
     await pageMama.click('#btn-close-visit-detail');
 
@@ -266,7 +257,7 @@ async function runStage7DesktopE2E(appUrl, mock) {
     assert.equal(await pageMama.locator('#export-audience-select').count(), 0);
     await pageMama.click('#btn-close-export-modal');
 
-    // 3. PAPÁ reloads -> sees notifications of acceptance, rejection, cancellation + requests a change on confirmed visit
+    // 3. PAPÁ reloads -> sees notifications of acceptance & rejection, cancels Proposal 3, and requests a change on confirmed visit
     await pagePapa.reload({ waitUntil: 'networkidle' });
     await pagePapa.waitForSelector('#notif-unread-badge');
     await pagePapa.click('#btn-open-notifications');
@@ -274,13 +265,23 @@ async function runStage7DesktopE2E(appUrl, mock) {
     const papaNotifText = await pagePapa.textContent('#notifications-list');
     assert.match(papaNotifText, /Visita confirmada digitalmente/);
     assert.match(papaNotifText, /Propuesta rechazada/);
-    assert.match(papaNotifText, /Visita cancelada/);
     await pagePapa.click('#btn-mark-all-notifs-read');
     await pagePapa.click('#btn-close-notifications');
 
-    // Test 7b: Papá proposes change on confirmed visit -> Mamá receives change_request
+    // Test 7a: Papá cancels Proposal 3 -> Mamá receives visit_cancelled
     await pagePapa.click('.sidebar-rail [data-nav="visitas"]');
-    await pagePapa.waitForSelector('#card-upcoming-visits [data-open-visit-detail]');
+    await pagePapa.waitForSelector('#card-pending-proposals [data-open-visit-detail]');
+    await pagePapa.click('#card-pending-proposals [data-open-visit-detail]');
+    await pagePapa.waitForSelector('#visit-detail-backdrop');
+    await pagePapa.click('#visit-detail-backdrop .config-details summary');
+    await pagePapa.fill('#visit-action-reason', 'Reprogramamos');
+    await pagePapa.click('[data-cancel-visit]');
+    await pagePapa.waitForFunction(() =>
+      document.querySelector('#visit-detail-backdrop')?.innerText.includes('Cancelada')
+    );
+    await pagePapa.click('#btn-close-visit-detail');
+
+    // Test 7b: Papá proposes change on confirmed visit -> Mamá receives change_request & visit_cancelled
     await pagePapa.click('#card-upcoming-visits [data-open-visit-detail]');
     await pagePapa.waitForSelector('[data-open-change-for]');
     await pagePapa.click('[data-open-change-for]');
@@ -292,7 +293,9 @@ async function runStage7DesktopE2E(appUrl, mock) {
     await pageMama.reload({ waitUntil: 'networkidle' });
     await pageMama.click('#btn-open-notifications');
     await pageMama.waitForSelector('#notifications-list');
-    assert.match(await pageMama.textContent('#notifications-list'), /Solicitud de cambio en visita/);
+    const mamaFinalNotifs = await pageMama.textContent('#notifications-list');
+    assert.match(mamaFinalNotifs, /Solicitud de cambio en visita/);
+    assert.match(mamaFinalNotifs, /Visita cancelada/);
 
     assert.deepEqual(papaErrors, []);
     assert.deepEqual(mamaErrors, []);

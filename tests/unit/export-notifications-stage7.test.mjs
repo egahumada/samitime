@@ -304,13 +304,13 @@ test('Stage 7 Supabase notification triggers, preferences gating, and strict per
     papaNotifs = await getMyNotifications(papaSession, { config });
     assert.equal(papaNotifs.some((n) => n.category === 'proposal_response'), true);
 
-    // 5. Papá disables visit_cancelled preference, Mamá cancels a 2nd proposal -> Papá does NOT get visit_cancelled
+    // 5. Mamá disables visit_cancelled preference, Papá cancels a 2nd proposal -> Mamá does NOT get visit_cancelled
     await saveNotificationPreferences(
-      papaSession,
+      mamaSession,
       { ...DEFAULT_NOTIFICATION_PREFERENCES, visit_cancelled: false },
       { config }
     );
-    const savedPrefs = await getNotificationPreferences(papaSession, { config });
+    const savedPrefs = await getNotificationPreferences(mamaSession, { config });
     assert.equal(savedPrefs.visit_cancelled, false);
 
     const visit2 = await createVisitProposal(
@@ -329,9 +329,9 @@ test('Stage 7 Supabase notification triggers, preferences gating, and strict per
       },
       { config }
     );
-    await cancelVisit(mamaSession, { visit: visit2, reason: 'Viaje' }, { config });
-    papaNotifs = await getMyNotifications(papaSession, { config });
-    assert.equal(papaNotifs.some((n) => n.category === 'visit_cancelled'), false);
+    await cancelVisit(papaSession, { visit: visit2, reason: 'Viaje' }, { config });
+    mamaNotifs = await getMyNotifications(mamaSession, { config });
+    assert.equal(mamaNotifs.some((n) => n.category === 'visit_cancelled'), false);
 
     // 6. Mark notification as read + upcoming sync deduplication
     await markNotificationRead(mamaSession, mamaNotifs[0].id, { config });

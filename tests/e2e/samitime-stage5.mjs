@@ -51,6 +51,7 @@ async function runStage5DesktopAndAndroid(appUrl, mock) {
     await page.fill('#visit-date', matchDate);
     await page.fill('#visit-start', '10:00');
     await page.fill('#visit-end', '15:00');
+    await page.fill('#visit-ext-by', 'Acuerdo por WhatsApp');
     await page.click('button[data-submit-kind="external"]');
     await page.waitForFunction(() =>
       document.querySelector('#card-next-confirmed-visit')?.innerText.includes('Acuerdo externo')
@@ -147,7 +148,7 @@ async function runStage5DesktopAndAndroid(appUrl, mock) {
     assert.match(calDetail, /Visita con Samuel/);
 
     // Open match detail in calendar -> see location + conflict warning
-    await page.click(`#calendar-day-detail [data-open-event^="activity:"]`);
+    await page.click(`#calendar-day-detail [data-open-event^="activity:"]:has-text("Partido Fin de Semana")`);
     await page.waitForSelector('#event-detail-backdrop');
     const matchModal = await page.textContent('#event-detail-backdrop');
     assert.match(matchModal, /Estadio Comunal/);

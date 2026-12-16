@@ -64,7 +64,7 @@ export function resolveActiveHouseholdState(userId, profile, households = []) {
     activeHousehold: preferred,
     isSharedActive,
     isOwner,
-    myRole: myMember?.role || (isOwner ? 'owner' : 'member'),
+    myRole: isOwner ? 'owner' : 'member',
     effectiveMode: isSharedActive ? 'family' : 'individual',
   };
 }
@@ -96,11 +96,13 @@ export function normalizeAvailabilitySummaryToCalendarEvents(rows = []) {
         group: 'laboral',
         filterCategory: isAvail ? 'free' : 'shifts',
         date: r.availability_date,
-        title: isAvail ? 'Disponible (Papá)' : 'No disponible (Papá)',
-        shortLabel: isAvail ? 'Disponible' : 'No disp.',
+        title: isAvail ? 'Disponible · Día libre (Propietario)' : 'No disponible · Día laboral (Propietario)',
+        shortLabel: isAvail ? 'Día libre' : 'Día laboral',
         startTime: '',
         endTime: '',
-        timeText: 'Resumen de disponibilidad laboral (sin detalle de horarios)',
+        timeText: isAvail
+          ? 'Día libre autorizado del propietario (sin horarios)'
+          : 'Día laboral autorizado del propietario (sin horarios)',
         crossesMidnight: false,
         colorClass: isAvail ? 'event-free' : 'event-visit-muted',
         icon: isAvail ? 'leaf' : 'clock',

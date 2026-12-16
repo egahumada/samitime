@@ -6,6 +6,7 @@ import {
   toLocalDateString,
   validateTimePair,
 } from './shifts.js';
+import { expandActivitiesForDates, timesOverlap } from './activities.js';
 
 export const FREQUENT_PLACES = [
   'Casa de la mamá',
@@ -161,16 +162,61 @@ export function getConfirmationOriginBadge(visit, actorNames = {}) {
   if (visit.confirmation_origin === 'external') {
     const channelObj = EXTERNAL_CHANNELS.find((c) => c.id === visit.external_channel);
     const channelLabel = channelObj ? channelObj.label : 'Medio externo';
-    const recorder = actorNames[visit.external_recorded_by] || 'Papá';
+    const recorder = actorNames[visit.external_recorded_by] || 'Usuario autorizado';
     return {
       origin: 'external',
       label: `Acuerdo externo (${channelLabel})`,
-      detail: `Comunicado por ${visit.external_communicated_by || 'Mamá'} · Registrado por ${recorder}`,
+      detail: `Comunicado por ${visit.external_communicated_by || 'Contraparte'} · Registrado por ${recorder}`,
       pillClass: 'status-warning',
     };
   }
 
   return null;
+}
+
+export function detectExternalAgreementConflicts({
+  visitDate,
+  startTime,
+  endTime,
+  existingVisits = [],
+  school = null,
+  pickups = [],
+  sportsActivities = [],
+  activityExceptions = [],
+  excludeVisitId = null,
+} = {}) {
+  const warnings = [];
+  if (!parseDateParts(visitDate)) return warnings;
+
+  for (const v of existingVisits || []) {
+    if (!v || v.id === excludeVisitId) continue;
+    if (v.status !== 'confirmed' || v.visit_date !== visitDate) continue;
+    if (timesOverlap(startTime, endTime, v.start_time, v.end_time)) {
+      warnings.push(
+        `Conflicto con visita ya confirmada (${v.start_time}–${v.end_time}). Este acuerdo se guardará aparte y no sobrescribirá la visita confirmada.`
+      );
+    }
+  }
+
+  const dayActivities = expandActivitiesForDates({
+    dates: [visitDate],
+    school,
+    pickups,
+    sportsActivities,
+    activityExceptions,
+    visits: [],
+  });
+
+  for (const act of dayActivities) {
+    if (!act.start_time || !act.end_time || act.start_time === act.end_time) continue;
+    if (timesOverlap(startTime, endTime, act.start_time, act.end_time)) {
+      warnings.push(
+        `Coincide con ${act.title} (${act.start_time}–${act.end_time}). Revisa coordinación de traslado.`
+      );
+    }
+  }
+
+  return warnings;
 }
 
 export function canUserDigitallyAccept(visit, versions = [], currentUserId = '') {
