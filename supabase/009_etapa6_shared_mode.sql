@@ -3,6 +3,8 @@
 -- Ejecutar en Supabase -> SQL Editor (después de 001, 003, 005 y 007)
 -- ============================================================================
 
+create extension if not exists pgcrypto;
+
 -- 1. AJUSTES EN HOUSEHOLD_MEMBERS (soporte de revocación sin borrar autoría histórica)
 alter table public.household_members
   add column if not exists revoked_by uuid references public.profiles (id) on delete set null,
@@ -115,7 +117,7 @@ create or replace function public.create_household_invitation(
 returns jsonb
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, extensions
 as $$
 declare
   v_actor uuid := auth.uid();
@@ -185,7 +187,7 @@ create or replace function public.lookup_household_invitation(
 returns jsonb
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, extensions
 as $$
 declare
   v_actor uuid := auth.uid();
@@ -242,7 +244,7 @@ create or replace function public.respond_household_invitation(
 returns jsonb
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, extensions
 as $$
 declare
   v_actor uuid := auth.uid();
