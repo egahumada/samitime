@@ -1,0 +1,294 @@
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+import { createStaticServer } from '../../scripts/dev-server.mjs';
+import { addDays, toLocalDateString } from '../../src/domain/shifts.js';
+import { createMockSupabaseServer } from '../helpers/mock-supabase.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const require = createRequire(import.meta.url);
+const playwrightPath = path.resolve(
+  __dirname,
+  '../../../.twa-toolchain/test-runner/node_modules/playwright'
+);
+const { chromium, webkit } = require(playwrightPath);
+
+async function drawPatternNodes(page, boardPrefix, nodeIndices) {
+  const centers = [];
+  for (const idx of nodeIndices) {
+    const loc = page.locator(`#${boardPrefix}-node-${idx}`);
+    await loc.waitFor({ state: 'visible' });
+    const box = await loc.boundingBox();
+    assert.ok(box, `Node ${idx} must have boundingBox`);
+    centers.push({
+      x: box.x + box.width / 2,
+      y: box.y + box.height / 2,
+    });
+  }
+  await page.mouse.move(centers[0].x, centers[0].y);
+  await page.mouse.down();
+  for (let i = 1; i < centers.length; i += 1) {
+    await page.mouse.move(centers[i].x, centers[i].y, { steps: 6 });
+  }
+  await page.mouse.up();
+}
+
+async function main() {
+  const mock = await createMockSupabaseServer();
+  mock.seedUser({
+    email: 'egahumada@gmail.com',
+    password: 'ClaveOwner123',
+    fullName: 'Enzo Ahumada',
+  });
+  mock.seedUser({
+    email: 'familiar.etapa8@samitime.test',
+    password: 'ClaveMember123',
+    fullName: 'Familiar Invitado',
+  });
+
+  const appServer = await createStaticServer({ port: 0 });
+  const browser = await chromium.launch({ channel: 'msedge', headless: true });
+  const webkitBrowser = await webkit.launch({ headless: true });
+  const todayStr = toLocalDateString();
+
+  try {
+    // 1. DESKTOP OWNER: Themes, Animated Sami, Shared Role Sync, & 3x3 Pattern Lock Lifecycle
+    const ctxOwner = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+    await ctxOwner.addInitScript(
+      ({ url, key }) => {
+        window.__SAMITIME_CONFIG__ = { supabaseUrl: url, supabaseAnonKey: key };
+      },
+      { url: mock.url, key: mock.anonKey }
+    );
+    const pageOwner = await ctxOwner.newPage();
+    const ownerErrors = [];
+    pageOwner.on('pageerror', (e) => ownerErrors.push(e.message));
+    pageOwner.on('console', (m) => {
+      if (m.type() === 'error') ownerErrors.push(m.text());
+    });
+
+    await pageOwner.goto(appServer.url, { waitUntil: 'networkidle' });
+    await pageOwner.fill('#login-email', 'egahumada@gmail.com');
+    await pageOwner.fill('#login-password', 'ClaveOwner123');
+    await pageOwner.click('#form-login button[type="submit"]');
+    await pageOwner.waitForSelector('[data-view="inicio"]');
+
+    // Verify Animated Sami sprite on home view
+    const samiAnimClass = await pageOwner.getAttribute('#sami-character-slot img.sami-sprite-img', 'class');
+    assert.ok(samiAnimClass?.includes('sami-anim-'), 'Sami sprite must have animation class in Etapa 8');
+
+    // Verify Light -> Dark theme transition and contrast token application
+    await pageOwner.click('#btn-theme-toggle');
+    await pageOwner.waitForFunction(() => document.documentElement.getAttribute('data-theme') === 'dark');
+    await pageOwner.waitForFunction(
+      () => getComputedStyle(document.body).backgroundColor === 'rgb(16, 25, 21)'
+    );
+    const darkBg = await pageOwner.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    assert.equal(darkBg, 'rgb(16, 25, 21)');
+    await pageOwner.click('#btn-theme-toggle');
+    await pageOwner.waitForFunction(() => document.documentElement.getAttribute('data-theme') === 'light');
+    await pageOwner.waitForFunction(
+      () => getComputedStyle(document.body).backgroundColor === 'rgb(242, 238, 227)'
+    );
+
+    // Configure cycle, invite generic member, create proposal
+    await pageOwner.click('.sidebar-rail [data-nav="turnos"]');
+    await pageOwner.waitForSelector('#form-cycle-config');
+    await pageOwner.fill('#cycle-start-date', todayStr);
+    await pageOwner.click('#form-cycle-config button[type="submit"]');
+    await pageOwner.waitForSelector('#btn-edit-cycle');
+
+    await pageOwner.click('.sidebar-rail [data-nav="visitas"]');
+    await pageOwner.click('#btn-new-proposal');
+    await pageOwner.fill('#visit-date', addDays(todayStr, 3));
+    await pageOwner.fill('#visit-start', '10:30');
+    await pageOwner.fill('#visit-end', '17:30');
+    await pageOwner.click('button[data-submit-kind="send"]');
+    await pageOwner.waitForSelector('#visit-form-backdrop', { state: 'detached' });
+
+    await pageOwner.click('.sidebar-rail [data-nav="configuracion"]');
+    await pageOwner.selectOption('#select-shift-sharing', 'availability_only');
+    await pageOwner.click('#form-shift-privacy button[type="submit"]');
+    await pageOwner.click('#btn-mode-shared');
+    await pageOwner.fill('#invite-email', 'familiar.etapa8@samitime.test');
+    await pageOwner.click('#form-create-invitation button[type="submit"]');
+    await pageOwner.waitForSelector('#generated-invite-link');
+    const inviteLink = await pageOwner.inputValue('#generated-invite-link');
+    const inviteSearch = new URL(inviteLink).search;
+
+    // Setup 3x3 Pattern Lock from Settings
+    await pageOwner.click('#btn-open-pattern-setup');
+    await pageOwner.waitForSelector('#setup-pattern-board');
+    // Step 1: draw L-shape pattern [0, 3, 6, 7, 8]
+    await drawPatternNodes(pageOwner, 'setup-pattern', [0, 3, 6, 7, 8]);
+    await pageOwner.click('#btn-setup-pattern-confirm');
+    // Step 2: confirm same pattern
+    await pageOwner.waitForFunction(() =>
+      document.getElementById('pattern-setup-title')?.textContent?.includes('Paso 2 de 2')
+    );
+    await drawPatternNodes(pageOwner, 'setup-pattern', [0, 3, 6, 7, 8]);
+    await pageOwner.click('#btn-setup-pattern-confirm');
+    await pageOwner.waitForSelector('#pattern-setup-backdrop', { state: 'detached' });
+
+    // Lock manually via TopBar button
+    await pageOwner.click('#btn-lock-app');
+    await pageOwner.waitForSelector('#app-lock-screen');
+    // Sensitive views must NOT be mounted in DOM while locked
+    assert.equal(await pageOwner.locator('.app-shell').count(), 0);
+    assert.equal(await pageOwner.locator('#main-content').count(), 0);
+
+    // Wrong pattern rejected
+    await drawPatternNodes(pageOwner, 'lock-pattern', [0, 1, 2, 5]);
+    await pageOwner.waitForFunction(() =>
+      document.getElementById('lock-feedback')?.textContent?.includes('Patrón incorrecto')
+    );
+
+    // Reload stays locked while lock session flag is active
+    await pageOwner.reload({ waitUntil: 'networkidle' });
+    await pageOwner.waitForSelector('#app-lock-screen');
+
+    // Correct pattern unlocks app cleanly
+    await drawPatternNodes(pageOwner, 'lock-pattern', [0, 3, 6, 7, 8]);
+    await pageOwner.waitForSelector('.app-shell');
+
+    // 2. INVITED MEMBER ON ANDROID MOBILE (412px): Role isolation, calendar sync & zero overflow
+    const ctxAndroid = await browser.newContext({
+      viewport: { width: 412, height: 915 },
+      isMobile: true,
+      hasTouch: true,
+    });
+    await ctxAndroid.addInitScript(
+      ({ url, key }) => {
+        window.__SAMITIME_CONFIG__ = { supabaseUrl: url, supabaseAnonKey: key };
+      },
+      { url: mock.url, key: mock.anonKey }
+    );
+    const pageMember = await ctxAndroid.newPage();
+    const memberErrors = [];
+    pageMember.on('pageerror', (e) => memberErrors.push(e.message));
+    pageMember.on('console', (m) => {
+      if (m.type() === 'error') memberErrors.push(m.text());
+    });
+
+    await pageMember.goto(`${appServer.url}/${inviteSearch}`, { waitUntil: 'networkidle' });
+    await pageMember.fill('#login-email', 'familiar.etapa8@samitime.test');
+    await pageMember.fill('#login-password', 'ClaveMember123');
+    await pageMember.click('#form-login button[type="submit"]');
+    await pageMember.waitForSelector('#btn-accept-invite');
+    await pageMember.click('#btn-accept-invite');
+    await pageMember.waitForSelector('#invite-response-backdrop', { state: 'detached' });
+    await pageMember.waitForFunction(() =>
+      document.querySelector('[data-view="inicio"]')?.innerText.includes('Modo compartido')
+    );
+
+    // Member simplified UI checks on mobile
+    assert.equal(await pageMember.locator('.bottom-nav .nav-item').count(), 3);
+    await pageMember.click('.bottom-nav [data-nav="visitas"]');
+    await pageMember.waitForSelector('[data-view="visitas"]');
+    assert.equal(await pageMember.locator('#btn-new-proposal').count(), 0);
+    assert.ok((await pageMember.locator('#btn-new-external-visit').count()) >= 1);
+
+    // Member opens proposal detail, accepts digital confirmation, and registers an external agreement
+    await pageMember.locator('#card-pending-proposals [data-open-visit-detail]').first().click();
+    await pageMember.waitForSelector('[data-accept-digital]');
+    await pageMember.click('[data-accept-digital]');
+    await pageMember.waitForFunction(() =>
+      document.querySelector('#visit-detail-backdrop')?.innerText.includes('Confirmación digital')
+    );
+    await pageMember.click('#btn-close-visit-detail');
+
+    await pageMember.click('#btn-new-external-visit');
+    await pageMember.fill('#visit-date', addDays(todayStr, 5));
+    await pageMember.fill('#visit-start', '11:00');
+    await pageMember.fill('#visit-end', '15:00');
+    await pageMember.fill('#visit-ext-by', 'Conversado por WhatsApp');
+    await pageMember.fill('#visit-notes', 'Acuerdo familiar Etapa 8');
+    await pageMember.click('button[data-submit-kind="external"]');
+    await pageMember.waitForSelector('#visit-form-backdrop', { state: 'detached' });
+
+    // Member checks Calendar navigation & verifies zero horizontal overflow
+    await pageMember.click('.bottom-nav [data-nav="calendario"]');
+    await pageMember.waitForSelector('#btn-cal-next');
+    await pageMember.click('#btn-cal-next');
+    const androidOverflow = await pageMember.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth
+    );
+    assert.equal(androidOverflow, false, 'Android member view must have no horizontal overflow');
+
+    // Member sets up pattern -> locks -> tests logout from Lock Screen
+    await pageMember.click('#btn-open-settings');
+    await pageMember.click('#btn-open-pattern-setup');
+    await drawPatternNodes(pageMember, 'setup-pattern', [2, 5, 8, 7, 6]);
+    await pageMember.click('#btn-setup-pattern-confirm');
+    await pageMember.waitForFunction(() =>
+      document.getElementById('pattern-setup-title')?.textContent?.includes('Paso 2 de 2')
+    );
+    await drawPatternNodes(pageMember, 'setup-pattern', [2, 5, 8, 7, 6]);
+    await pageMember.click('#btn-setup-pattern-confirm');
+    await pageMember.waitForSelector('#pattern-setup-backdrop', { state: 'detached' });
+
+    await pageMember.click('#btn-lock-app');
+    await pageMember.waitForSelector('#app-lock-screen');
+    const lockOverflow = await pageMember.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth
+    );
+    assert.equal(lockOverflow, false, 'Android lock screen must fit cleanly without horizontal overflow');
+
+    await pageMember.click('#btn-lock-logout');
+    await pageMember.waitForSelector('#form-login');
+
+    // Owner reloads and verifies bidirectional sync of member acceptance + external agreement
+    await pageOwner.click('.sidebar-rail [data-nav="visitas"]');
+    await pageOwner.reload({ waitUntil: 'networkidle' });
+    await pageOwner.waitForSelector('#card-visits-history');
+    const ownerHistoryText = await pageOwner.textContent('#card-visits-history');
+    assert.match(ownerHistoryText, /Acuerdo externo \(WhatsApp\)/);
+    assert.match(ownerHistoryText, /Registrado por Familiar/);
+
+    // 3. IPHONE SAFARI / WEBKIT COMPATIBILITY (390px)
+    const ctxIphone = await webkitBrowser.newContext({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+    });
+    await ctxIphone.addInitScript(
+      ({ url, key }) => {
+        window.__SAMITIME_CONFIG__ = { supabaseUrl: url, supabaseAnonKey: key };
+      },
+      { url: mock.url, key: mock.anonKey }
+    );
+    const pageIphone = await ctxIphone.newPage();
+    const iphoneErrors = [];
+    pageIphone.on('pageerror', (e) => iphoneErrors.push(e.message));
+    await pageIphone.goto(appServer.url, { waitUntil: 'networkidle' });
+    await pageIphone.fill('#login-email', 'egahumada@gmail.com');
+    await pageIphone.fill('#login-password', 'ClaveOwner123');
+    await pageIphone.click('#form-login button[type="submit"]');
+    await pageIphone.waitForSelector('[data-view="inicio"]');
+    await pageIphone.click('#btn-theme-toggle');
+    await pageIphone.waitForFunction(() => document.documentElement.getAttribute('data-theme') === 'dark');
+
+    const iphoneOverflow = await pageIphone.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth
+    );
+    assert.equal(iphoneOverflow, false, 'iPhone WebKit view must have zero horizontal overflow');
+
+    assert.deepEqual(ownerErrors, [], `Owner console/page errors: ${ownerErrors.join(' | ')}`);
+    assert.deepEqual(memberErrors, [], `Member console/page errors: ${memberErrors.join(' | ')}`);
+    assert.deepEqual(iphoneErrors, [], `iPhone WebKit page errors: ${iphoneErrors.join(' | ')}`);
+
+    console.log('ETAPA 8 E2E PASSED (Desktop + Android 412px + iPhone WebKit 390px + Roles + Pattern Lock + Themes + Sami Animation)');
+  } finally {
+    await webkitBrowser.close();
+    await browser.close();
+    await appServer.close();
+    await mock.close();
+  }
+}
+
+main().catch((err) => {
+  console.error('ETAPA 8 E2E FAILED:', err);
+  process.exit(1);
+});

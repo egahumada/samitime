@@ -170,12 +170,17 @@ export function renderAuthView(state, authUi = {}) {
       </div>
 
       <section class="card auth-card" aria-label="Acceso a SamiTime">
-        <div class="page-header">
-          <span class="page-eyebrow">${iconSvg('shield', 15)} Acceso seguro Supabase</span>
-          <h1 class="page-title">Bienvenido a SamiTime</h1>
-          <p class="page-lead">
-            Inicia sesión o crea tu espacio personal en modo individual.
-          </p>
+        <div class="auth-sami-banner">
+          <div class="auth-sami-avatar" aria-hidden="true">
+            <img src="/assets/character/pose-ready.png" alt="Sami" class="sami-sprite-img sami-anim-float" />
+          </div>
+          <div class="page-header" style="gap:4px;">
+            <span class="page-eyebrow">${iconSvg('shield', 15)} Acceso seguro Supabase</span>
+            <h1 class="page-title">Bienvenido a SamiTime</h1>
+            <p class="page-lead">
+              Inicia sesión o crea tu espacio personal en modo individual.
+            </p>
+          </div>
         </div>
 
         ${

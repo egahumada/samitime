@@ -243,6 +243,7 @@ button {
   display: flex;
   flex-direction: column;
   gap: 14px;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
 }
 
 .card-soft {
@@ -910,16 +911,49 @@ html[data-theme="dark"] .card-hero {
   }
 }
 
-/* Sami Anime Character Card (Etapa 2) */
+/* Sami Anime Character Card & Animations (Etapa 8) */
+@keyframes samiFloat {
+  0%, 100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-6px) rotate(0.8deg);
+  }
+}
+
+@keyframes samiBounce {
+  0%, 100% {
+    transform: translateY(0px) scale(1);
+  }
+  45% {
+    transform: translateY(-8px) scale(1.03);
+  }
+}
+
+@keyframes samiKick {
+  0%, 100% {
+    transform: translateX(0px) rotate(0deg);
+  }
+  40% {
+    transform: translateX(4px) translateY(-5px) rotate(-2deg);
+  }
+}
+
 .sami-character-stage {
   border-radius: var(--radius-card);
-  background: radial-gradient(circle at 50% 65%, var(--bg-soft-tint) 0%, var(--bg-surface-alt) 72%);
+  background: radial-gradient(circle at 30% 65%, var(--bg-soft-tint) 0%, var(--bg-surface-alt) 75%);
   border: 1px solid var(--border-soft-green);
   padding: 16px;
   display: flex;
   align-items: center;
   gap: 16px;
   min-height: 156px;
+  transition: border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.sami-character-stage:hover {
+  border-color: var(--brand-sage);
+  box-shadow: 0 10px 26px rgba(52, 76, 67, 0.1);
 }
 
 .sami-sprite-wrap {
@@ -937,7 +971,28 @@ html[data-theme="dark"] .card-hero {
   width: auto;
   height: auto;
   object-fit: contain;
-  filter: drop-shadow(0 6px 10px rgba(52, 76, 67, 0.16));
+  filter: drop-shadow(0 6px 12px rgba(52, 76, 67, 0.18));
+  will-change: transform;
+}
+
+.sami-anim-float {
+  animation: samiFloat 3.6s ease-in-out infinite;
+}
+
+.sami-anim-bounce {
+  animation: samiBounce 2.6s ease-in-out infinite;
+}
+
+.sami-anim-kick {
+  animation: samiKick 2.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sami-anim-float,
+  .sami-anim-bounce,
+  .sami-anim-kick {
+    animation: none;
+  }
 }
 
 .sami-speech {
@@ -1650,4 +1705,176 @@ html[data-theme="dark"] .card-hero {
 .btn.disabled {
   pointer-events: none;
   opacity: 0.55;
+}
+
+/* Auth & Lock Screen + 3x3 Pattern Pad (Etapa 8) */
+.auth-sami-banner {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.auth-sami-avatar,
+.lock-sami-avatar {
+  width: 72px;
+  height: 82px;
+  border-radius: 18px;
+  background: radial-gradient(circle at 50% 65%, var(--bg-soft-tint) 0%, var(--bg-surface-alt) 85%);
+  border: 1px solid var(--border-soft-green);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+  flex-shrink: 0;
+}
+
+.lock-user-banner {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface-alt);
+  border: 1px solid var(--border-subtle);
+}
+
+.lock-actions-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pattern-pad-shell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.pattern-grid-board {
+  position: relative;
+  width: min(276px, 100%);
+  aspect-ratio: 1 / 1;
+  border-radius: 24px;
+  background: radial-gradient(circle at 50% 50%, var(--bg-soft-tint) 0%, var(--bg-surface-alt) 88%);
+  border: 1.5px solid var(--border-strong);
+  box-shadow: inset 0 2px 10px rgba(52, 76, 67, 0.06);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  overflow: hidden;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.pattern-grid-board.is-error {
+  border-color: var(--status-error-text);
+  box-shadow: 0 0 0 3px var(--status-error-bg);
+}
+
+.pattern-lines-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.pattern-line-path {
+  stroke: var(--accent-primary);
+  stroke-width: 10;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.88;
+}
+
+.pattern-line-preview {
+  stroke: var(--accent-secondary);
+  stroke-width: 7;
+  stroke-linecap: round;
+  stroke-dasharray: 10 8;
+  opacity: 0.72;
+}
+
+.pattern-grid-board.is-error .pattern-line-path {
+  stroke: var(--status-error-text);
+}
+
+.pattern-nodes-grid {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  align-items: center;
+  justify-items: center;
+}
+
+.pattern-node {
+  position: relative;
+  width: 68px;
+  height: 68px;
+  border: none;
+  background: transparent;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+}
+
+.pattern-node-ring {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 2px solid var(--border-strong);
+  background-color: var(--bg-surface);
+  transition: transform 0.16s ease, border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.pattern-node-dot {
+  position: relative;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background-color: var(--text-muted);
+  transition: transform 0.16s ease, background-color 0.16s ease;
+}
+
+.pattern-node.is-active .pattern-node-ring {
+  transform: scale(1.16);
+  border-color: var(--accent-primary);
+  background-color: var(--bg-soft-tint);
+  box-shadow: 0 0 0 6px var(--bg-sage-tint);
+}
+
+.pattern-node.is-active .pattern-node-dot {
+  transform: scale(1.2);
+  background-color: var(--accent-primary);
+}
+
+.pattern-grid-board.is-error .pattern-node.is-active .pattern-node-ring {
+  border-color: var(--status-error-text);
+  box-shadow: 0 0 0 6px var(--status-error-bg);
+}
+
+.pattern-grid-board.is-error .pattern-node.is-active .pattern-node-dot {
+  background-color: var(--status-error-text);
+}
+
+.pattern-pad-toolbar {
+  width: min(276px, 100%);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+@media (max-width: 420px) {
+  .hide-xs {
+    display: none;
+  }
 }

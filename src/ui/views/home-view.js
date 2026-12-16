@@ -6,10 +6,78 @@ import {
 } from '../../domain/shifts.js';
 import { escapeHtml, iconSvg } from '../icons.js';
 
-function getSamiPoseAndMessage(summary) {
+function getSamiPoseAndMessage({ summary, isOwner, isShared, todayStr, confirmedUpcoming, pendingVisits, sportsActivities }) {
+  const upcomingMatch = (sportsActivities || []).find(
+    (a) => a.activity_type === 'match' && a.recurrence_status === 'active' && (!a.activity_date || a.activity_date >= todayStr)
+  );
+  const upcomingTraining = (sportsActivities || []).find(
+    (a) => a.activity_type === 'training' && a.recurrence_status === 'active'
+  );
+  const nextConfirmed = confirmedUpcoming?.[0] || null;
+  const hasVisitToday = nextConfirmed && nextConfirmed.visit_date === todayStr;
+
+  if (hasVisitToday) {
+    return {
+      img: '/assets/character/pose-cheering.png',
+      anim: 'sami-anim-bounce',
+      badge: 'Visita hoy',
+      title: '¡Hoy hay visita confirmada!',
+      text: `Visita programada de ${nextConfirmed.start_time || ''} a ${nextConfirmed.end_time || ''}. ¡Todo listo para disfrutar con Samuel!`,
+    };
+  }
+
+  if (pendingVisits?.length > 0 && !isOwner) {
+    return {
+      img: '/assets/character/pose-pointing.png',
+      anim: 'sami-anim-float',
+      badge: 'Propuesta pendiente',
+      title: `Tienes ${pendingVisits.length} propuesta${pendingVisits.length === 1 ? '' : 's'} por revisar`,
+      text: 'Puedes aceptarla, rechazarla o registrar un acuerdo externo en la sección Visitas.',
+    };
+  }
+
+  if (upcomingMatch && upcomingMatch.activity_date === todayStr) {
+    return {
+      img: '/assets/character/pose-kicking.png',
+      anim: 'sami-anim-kick',
+      badge: 'Día de partido',
+      title: `¡Hoy juega Samuel: ${upcomingMatch.title}!`,
+      text: `${upcomingMatch.start_time || ''} · ${upcomingMatch.location || 'Cancha confirmada'}.`,
+    };
+  }
+
+  if (!isOwner && isShared) {
+    if (nextConfirmed) {
+      return {
+        img: '/assets/character/pose-thumbsup.png',
+        anim: 'sami-anim-float',
+        badge: 'Coordinación activa',
+        title: `Próxima visita: ${formatDateShort(nextConfirmed.visit_date)}`,
+        text: 'Puedes consultar los días libres compartidos, visitas confirmadas y actividades de Samuel.',
+      };
+    }
+    if (upcomingTraining) {
+      return {
+        img: '/assets/character/pose-running.png',
+        anim: 'sami-anim-float',
+        badge: 'Actividades al día',
+        title: 'Agenda familiar sincronizada',
+        text: 'Consulta los entrenamientos, horarios escolares y responde propuestas cuando aparezcan.',
+      };
+    }
+    return {
+      img: '/assets/character/pose-ready.png',
+      anim: 'sami-anim-float',
+      badge: 'Modo compartido',
+      title: '¡Bienvenida a SamiTime!',
+      text: 'Revisa el calendario compartido, responde propuestas de visitas o registra acuerdos externos.',
+    };
+  }
+
   if (!summary) {
     return {
       img: '/assets/character/pose-ready.png',
+      anim: 'sami-anim-float',
       badge: 'Sami listo',
       title: '¡Bienvenido a SamiTime!',
       text: 'Configura tu ciclo laboral 6×2 en Mis turnos para empezar a ver tus días de trabajo y descanso.',
@@ -19,6 +87,7 @@ function getSamiPoseAndMessage(summary) {
   if (!summary.today.isWorkDay) {
     return {
       img: '/assets/character/pose-celebrating.png',
+      anim: 'sami-anim-bounce',
       badge: 'Día libre',
       title: '¡Hoy tienes día libre!',
       text: 'Disfruta tu descanso. Recuerda que los días libres muestran disponibilidad laboral y no crean visitas.',
@@ -29,14 +98,26 @@ function getSamiPoseAndMessage(summary) {
   if (daysLeft === 1) {
     return {
       img: '/assets/character/pose-thumbsup.png',
+      anim: 'sami-anim-float',
       badge: `Turno ${summary.today.effective.label}`,
       title: '¡Ya falta poquito para descansar!',
       text: `Mañana (${formatDateShort(summary.nextFree.date)}) comienza tu descanso.`,
     };
   }
 
+  if (summary.today.hasException) {
+    return {
+      img: '/assets/character/pose-diving.png',
+      anim: 'sami-anim-float',
+      badge: 'Turno ajustado',
+      title: `Hoy: ${summary.today.effective.label} (excepción)`,
+      text: 'Este día tiene un ajuste especial sobre tu ciclo habitual 6×2.',
+    };
+  }
+
   return {
     img: '/assets/character/pose-pointing.png',
+    anim: 'sami-anim-float',
     badge: `Día ${summary.today.cycleDay} de 8`,
     title: `Hoy: ${summary.today.effective.label}`,
     text: `Horario ${formatTimeRange(
@@ -78,12 +159,20 @@ export function renderHomeView(state) {
     ? `${school.name}${sportsCount ? ` · ${sportsCount} activ.` : ''}`
     : 'Configurar horarios y fútbol';
 
-  const sami = getSamiPoseAndMessage(isOwner ? summary : null);
+  const sami = getSamiPoseAndMessage({
+    summary: isOwner ? summary : null,
+    isOwner,
+    isShared,
+    todayStr,
+    confirmedUpcoming,
+    pendingVisits,
+    sportsActivities: state.activities?.sportsActivities || [],
+  });
 
   return `
     <section class="content-area" data-view="inicio">
       <div class="page-header">
-        <span class="page-eyebrow">Etapa 7 • ${isShared ? 'Modo compartido' : 'Modo individual'}</span>
+        <span class="page-eyebrow">SamiTime • ${isShared ? 'Modo compartido' : 'Modo individual'}</span>
         <h1 class="page-title">Hola, ${escapeHtml(displayName)}</h1>
         <p class="page-lead">
           ${
@@ -138,7 +227,7 @@ export function renderHomeView(state) {
               <img
                 src="${sami.img}"
                 alt="Personaje SamiTime"
-                class="sami-sprite-img"
+                class="sami-sprite-img ${sami.anim || 'sami-anim-float'}"
               />
             </div>
             <div class="sami-speech">

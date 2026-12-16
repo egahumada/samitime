@@ -25,7 +25,7 @@ const FILTER_LABELS = [
   { key: 'other', label: 'Otros eventos' },
 ];
 
-function renderLegend(isOpen) {
+function renderLegend(isOpen, isOwner = true, hasAvailability = false) {
   return `
     <div style="display:flex;flex-direction:column;gap:10px;">
       <div class="card-header">
@@ -38,16 +38,27 @@ function renderLegend(isOpen) {
         isOpen
           ? `
             <div class="calendar-legend" id="calendar-legend-box" aria-label="Leyenda de colores y eventos">
-              <span class="ev-pill event-shift-morning">${iconSvg('sun', 14)} Mañana</span>
-              <span class="ev-pill event-shift-afternoon">${iconSvg('sunset', 14)} Tarde</span>
-              <span class="ev-pill event-shift-night">${iconSvg('moon', 14)} Noche</span>
-              <span class="ev-pill event-free">${iconSvg('leaf', 14)} Día libre</span>
+              ${
+                isOwner
+                  ? `
+                    <span class="ev-pill event-shift-morning">${iconSvg('sun', 14)} Mañana</span>
+                    <span class="ev-pill event-shift-afternoon">${iconSvg('sunset', 14)} Tarde</span>
+                    <span class="ev-pill event-shift-night">${iconSvg('moon', 14)} Noche</span>
+                    <span class="ev-pill event-free">${iconSvg('leaf', 14)} Día libre</span>
+                    <span class="exception-tag">● Excepción de turno</span>
+                  `
+                  : hasAvailability
+                  ? `
+                    <span class="ev-pill event-shift-morning">${iconSvg('shifts', 14)} Día laboral (autorizado)</span>
+                    <span class="ev-pill event-free">${iconSvg('leaf', 14)} Día libre (autorizado)</span>
+                  `
+                  : ''
+              }
               <span class="ev-pill event-visit-proposed">${iconSvg('visits', 14)} Visita propuesta</span>
               <span class="ev-pill event-visit-confirmed">${iconSvg('check', 14)} Visita confirmada</span>
               <span class="ev-pill event-school">${iconSvg('school', 14)} Colegio</span>
               <span class="ev-pill event-training">${iconSvg('soccer', 14)} Entrenamiento</span>
               <span class="ev-pill event-match">${iconSvg('trophy', 14)} Partido</span>
-              <span class="exception-tag">● Excepción de turno</span>
             </div>
           `
           : ''
@@ -79,7 +90,7 @@ function renderEventCardButton(ev) {
   `;
 }
 
-function renderEventDetailModal(event, selectedDate) {
+function renderEventDetailModal(event, selectedDate, isOwner = true) {
   if (!event) return '';
   const m = event.meta || {};
   let rowsHtml = '';
@@ -148,11 +159,13 @@ function renderEventDetailModal(event, selectedDate) {
         }
       `;
     }
-    actionHtml = `
+    actionHtml = isOwner
+      ? `
       <button type="button" class="btn btn-primary btn-block" data-open-exception="${escapeHtml(selectedDate)}">
         ${event.hasException ? 'Editar o quitar excepción de este turno' : 'Modificar este día en Mis turnos'}
       </button>
-    `;
+    `
+      : '';
   } else if (event.source === 'visits') {
     rowsHtml = `
       <div class="info-row">
@@ -558,22 +571,28 @@ export function renderCalendarView(state, calendarUi = {}, exceptionUi = {}, exp
         </div>
 
         <div class="cal-filter-row" aria-label="Filtros por categoría">
-          ${FILTER_LABELS.map((f) => {
-            const active = filters[f.key] !== false;
-            return `
-              <button
-                type="button"
-                class="cal-filter-chip ${active ? 'active' : ''}"
-                data-cal-filter="${f.key}"
-                aria-pressed="${active ? 'true' : 'false'}"
-              >
-                ${escapeHtml(f.label)}
-              </button>
-            `;
-          }).join('')}
+          ${FILTER_LABELS.filter((f) => isOwner || availability.length > 0 || (f.key !== 'shifts' && f.key !== 'free'))
+            .map((f) => {
+              const active = filters[f.key] !== false;
+              const chipLabel =
+                !isOwner && f.key === 'shifts'
+                  ? 'Días laborales'
+                  : f.label;
+              return `
+                <button
+                  type="button"
+                  class="cal-filter-chip ${active ? 'active' : ''}"
+                  data-cal-filter="${f.key}"
+                  aria-pressed="${active ? 'true' : 'false'}"
+                >
+                  ${escapeHtml(chipLabel)}
+                </button>
+              `;
+            })
+            .join('')}
         </div>
 
-        ${renderLegend(legendOpen)}
+        ${renderLegend(legendOpen, isOwner, availability.length > 0)}
 
         ${
           viewMode === 'month'
@@ -594,7 +613,7 @@ export function renderCalendarView(state, calendarUi = {}, exceptionUi = {}, exp
                   <h2 class="card-title" style="margin-top:4px;">${escapeHtml(formatDateLong(selectedDate))}</h2>
                 </div>
                 ${
-                  cycle
+                  cycle && isOwner
                     ? `<button type="button" class="btn btn-soft btn-sm" data-open-exception="${escapeHtml(selectedDate)}">Modificar turno</button>`
                     : ''
                 }
@@ -614,8 +633,8 @@ export function renderCalendarView(state, calendarUi = {}, exceptionUi = {}, exp
           : ''
       }
 
-      ${renderEventDetailModal(activeEvent, selectedDate)}
-      ${renderExceptionModal(exceptionUi, cycle)}
+      ${renderEventDetailModal(activeEvent, selectedDate, isOwner)}
+      ${isOwner ? renderExceptionModal(exceptionUi, cycle) : ''}
       ${renderExportModal(state, calendarUi, exportUi)}
     </section>
   `;

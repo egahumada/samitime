@@ -113,6 +113,19 @@ import {
   saveNotificationPreferences,
   syncNotificationsWorkspace,
 } from './services/notifications-db.js';
+import {
+  getPatternLockStatus,
+  markAppLocked,
+  markAppUnlocked,
+  removePatternLock,
+  savePatternLock,
+  setPatternAutoLock,
+  shouldLockOnBootstrap,
+  validatePatternPoints,
+  verifyPatternLock,
+} from './services/pattern-lock.js';
+import { bindPatternPad } from './ui/components/pattern-pad.js';
+import { renderLockView } from './ui/views/lock-view.js';
 
 const PENDING_INVITE_KEY = 'samitime.pending_invite_token';
 
@@ -200,6 +213,16 @@ let settingsUiState = {
   busy: false,
   selectedMode: null,
   lastCreatedInvite: null,
+  patternModalOpen: false,
+  patternStep: 1,
+  patternFirstDraft: [],
+  patternFeedback: null,
+};
+
+let lockUiState = {
+  busy: false,
+  feedback: null,
+  drawnPoints: [],
 };
 
 function getCurrentHouseholdId() {
@@ -435,6 +458,34 @@ async function refreshNotificationsState() {
   }
 }
 
+async function refreshAvailabilityForVisibleRange() {
+  const { session, isSharedActive, isHouseholdOwner, calendarSources } = getState();
+  const householdId = getCurrentHouseholdId();
+  if (!session || !householdId || !isSharedActive || isHouseholdOwner !== false) {
+    return;
+  }
+  const baseDate = `${calendarUiState.year}-${String(calendarUiState.month).padStart(2, '0')}-15`;
+  const startDate = addDays(baseDate, -25);
+  const endDate = addDays(baseDate, 35);
+  try {
+    const availData = await getHouseholdAvailabilitySummary(session, {
+      householdId,
+      startDate,
+      endDate,
+    });
+    if (Array.isArray(availData)) {
+      setState({
+        calendarSources: {
+          ...calendarSources,
+          availability: availData,
+        },
+      });
+    }
+  } catch {
+    // Keep previously loaded availability
+  }
+}
+
 async function hydrateAuthenticatedUser(session) {
   try {
     const { profile, households } = await ensureIndividualWorkspace(session);
@@ -444,6 +495,8 @@ async function hydrateAuthenticatedUser(session) {
       setState({ theme: preferredTheme });
     }
     const hhState = resolveActiveHouseholdState(session.user?.id, profile, households);
+    const patternStatus = getPatternLockStatus(session.user?.id);
+    const locked = shouldLockOnBootstrap(session.user?.id);
     setState({
       session,
       profile,
@@ -453,6 +506,10 @@ async function hydrateAuthenticatedUser(session) {
       isHouseholdOwner: hhState.isOwner,
       householdRole: hhState.myRole,
       activeMode: hhState.effectiveMode,
+      appLock: {
+        ...patternStatus,
+        locked,
+      },
     });
     await loadUserShifts(session, hhState.activeHousehold?.id || null, hhState.isSharedActive);
 
@@ -517,6 +574,12 @@ function render(state) {
 
   if (!state.session || state.recoveryMode) {
     root.innerHTML = renderAuthView(state, authUiState);
+    bindEvents();
+    return;
+  }
+
+  if (state.appLock?.locked) {
+    root.innerHTML = renderLockView(state, lockUiState);
     bindEvents();
     return;
   }
@@ -625,6 +688,9 @@ function bindEvents() {
     try {
       const session = await signInWithPassword({ email, password, remember });
       authUiState = { mode: 'login', busy: false, feedback: null, email: '', canResend: false };
+      if (session?.user?.id) {
+        markAppUnlocked(session.user.id);
+      }
       navigateTo('inicio');
       await hydrateAuthenticatedUser(session);
       logAuditEvent(session, {
@@ -815,7 +881,7 @@ function bindEvents() {
     }
   });
 
-  document.getElementById('btn-logout')?.addEventListener('click', async () => {
+  async function performLogout() {
     const { session } = getState();
     if (session) {
       await logAuditEvent(session, {
@@ -823,6 +889,9 @@ function bindEvents() {
         action: 'auth.logout',
         entityType: 'session',
       }).catch(() => {});
+      if (session.user?.id) {
+        markAppUnlocked(session.user.id);
+      }
     }
     await signOut({ session });
     authUiState = { mode: 'login', busy: false, feedback: null, email: '', canResend: false };
@@ -876,6 +945,15 @@ function bindEvents() {
       busy: false,
       selectedMode: null,
       lastCreatedInvite: null,
+      patternModalOpen: false,
+      patternStep: 1,
+      patternFirstDraft: [],
+      patternFeedback: null,
+    };
+    lockUiState = {
+      busy: false,
+      feedback: null,
+      drawnPoints: [],
     };
     setState({
       session: null,
@@ -893,19 +971,259 @@ function bindEvents() {
       activities: { loaded: false, school: null, pickups: [], sportsActivities: [], activityExceptions: [] },
       calendarSources: { loaded: false, visits: [], activities: [], availability: [] },
       notifications: { loaded: false, items: [], preferences: { ...DEFAULT_NOTIFICATION_PREFERENCES } },
+      appLock: { configured: false, locked: false, autoLockOnStart: false, failedAttempts: 0, lockedUntilMs: 0 },
       recoveryMode: false,
       route: 'inicio',
     });
     window.history.replaceState({}, '', window.location.pathname);
     showToast('Sesión cerrada de forma segura.');
-  });
+  }
 
+  document.getElementById('btn-logout')?.addEventListener('click', performLogout);
+  document.getElementById('btn-lock-logout')?.addEventListener('click', performLogout);
+
+  bindPatternLockEvents();
   bindShiftsAndCalendarEvents();
   bindExportAndShareEvents();
   bindVisitsEvents();
   bindActivitiesEvents();
   bindSettingsAndInviteEvents();
   bindNotificationsEvents();
+}
+
+function bindPatternLockEvents() {
+  const lockBoard = document.getElementById('lock-pattern-board');
+  if (lockBoard) {
+    let latestPoints = [...(lockUiState.drawnPoints || [])];
+    const tryUnlock = async (pts) => {
+      const { session } = getState();
+      const userId = session?.user?.id;
+      if (!userId) return;
+      lockUiState = { ...lockUiState, busy: true, drawnPoints: pts };
+      const result = await verifyPatternLock({ userId, points: pts });
+      if (result.ok) {
+        lockUiState = { busy: false, feedback: null, drawnPoints: [] };
+        setState({
+          appLock: {
+            ...getPatternLockStatus(userId),
+            locked: false,
+          },
+        });
+        showToast('SamiTime desbloqueado.');
+      } else {
+        lockUiState = {
+          busy: false,
+          drawnPoints: [],
+          feedback: { type: 'error', text: result.reason },
+        };
+        setState({
+          appLock: {
+            ...getPatternLockStatus(userId),
+            locked: true,
+          },
+        });
+      }
+    };
+
+    bindPatternPad({
+      idPrefix: 'lock-pattern',
+      minNodes: 4,
+      onChange: (pts) => {
+        latestPoints = pts;
+        lockUiState.drawnPoints = pts;
+      },
+      onComplete: (pts, ctrl) => {
+        const validation = validatePatternPoints(pts);
+        if (!validation.valid) {
+          ctrl?.markError?.();
+          lockUiState = {
+            ...lockUiState,
+            drawnPoints: [],
+            feedback: { type: 'error', text: validation.reason },
+          };
+          render(getState());
+          return;
+        }
+        tryUnlock(validation.points);
+      },
+    });
+
+    document.getElementById('btn-verify-pattern')?.addEventListener('click', () => {
+      tryUnlock(latestPoints);
+    });
+  }
+
+  const triggerManualLock = () => {
+    const userId = getState().session?.user?.id;
+    if (!userId) return;
+    const status = getPatternLockStatus(userId);
+    if (!status.configured) {
+      showToast('Configura primero tu patrón 3×3.', { variant: 'warning' });
+      return;
+    }
+    markAppLocked(userId);
+    lockUiState = { busy: false, feedback: null, drawnPoints: [] };
+    setState({
+      appLock: {
+        ...status,
+        locked: true,
+      },
+    });
+  };
+
+  document.getElementById('btn-lock-app')?.addEventListener('click', triggerManualLock);
+  document.getElementById('btn-lock-now')?.addEventListener('click', triggerManualLock);
+
+  document.getElementById('btn-open-pattern-setup')?.addEventListener('click', () => {
+    settingsUiState = {
+      ...settingsUiState,
+      patternModalOpen: true,
+      patternStep: 1,
+      patternFirstDraft: [],
+      patternFeedback: null,
+    };
+    render(getState());
+  });
+
+  document.getElementById('btn-close-pattern-setup')?.addEventListener('click', () => {
+    settingsUiState = {
+      ...settingsUiState,
+      patternModalOpen: false,
+      patternStep: 1,
+      patternFirstDraft: [],
+      patternFeedback: null,
+    };
+    render(getState());
+  });
+
+  document.getElementById('pattern-setup-backdrop')?.addEventListener('click', (e) => {
+    if (e.target.id === 'pattern-setup-backdrop') {
+      settingsUiState = {
+        ...settingsUiState,
+        patternModalOpen: false,
+        patternStep: 1,
+        patternFirstDraft: [],
+        patternFeedback: null,
+      };
+      render(getState());
+    }
+  });
+
+  document.getElementById('chk-pattern-autolock')?.addEventListener('change', (e) => {
+    const userId = getState().session?.user?.id;
+    if (!userId) return;
+    const status = setPatternAutoLock({
+      userId,
+      autoLockOnStart: Boolean(e.currentTarget.checked),
+    });
+    setState({
+      appLock: {
+        ...status,
+        locked: false,
+      },
+    });
+    showToast(status.autoLockOnStart ? 'Pedirá patrón al abrir SamiTime.' : 'Bloqueo automático al iniciar desactivado.');
+  });
+
+  document.getElementById('btn-disable-pattern')?.addEventListener('click', () => {
+    const userId = getState().session?.user?.id;
+    if (!userId) return;
+    removePatternLock(userId);
+    setState({
+      appLock: {
+        configured: false,
+        locked: false,
+        autoLockOnStart: false,
+        failedAttempts: 0,
+        lockedUntilMs: 0,
+      },
+    });
+    showToast('Patrón de bloqueo desactivado.');
+  });
+
+  const setupBoard = document.getElementById('setup-pattern-board');
+  if (setupBoard) {
+    let setupPoints = [];
+    bindPatternPad({
+      idPrefix: 'setup-pattern',
+      minNodes: 4,
+      onChange: (pts) => {
+        setupPoints = pts;
+      },
+    });
+
+    document.getElementById('btn-setup-pattern-back')?.addEventListener('click', () => {
+      settingsUiState = {
+        ...settingsUiState,
+        patternStep: 1,
+        patternFirstDraft: [],
+        patternFeedback: null,
+      };
+      render(getState());
+    });
+
+    document.getElementById('btn-setup-pattern-confirm')?.addEventListener('click', async () => {
+      const userId = getState().session?.user?.id;
+      if (!userId) return;
+      const check = validatePatternPoints(setupPoints);
+      if (!check.valid) {
+        settingsUiState = {
+          ...settingsUiState,
+          patternFeedback: { type: 'error', text: check.reason },
+        };
+        render(getState());
+        return;
+      }
+
+      if (settingsUiState.patternStep !== 2) {
+        settingsUiState = {
+          ...settingsUiState,
+          patternStep: 2,
+          patternFirstDraft: check.points,
+          patternFeedback: { type: 'success', text: 'Patrón capturado. Ahora dibújalo otra vez para confirmar.' },
+        };
+        render(getState());
+        return;
+      }
+
+      if (check.points.join('-') !== (settingsUiState.patternFirstDraft || []).join('-')) {
+        settingsUiState = {
+          ...settingsUiState,
+          patternFeedback: { type: 'error', text: 'Los dos patrones no coinciden. Vuelve a intentarlo.' },
+        };
+        render(getState());
+        return;
+      }
+
+      try {
+        const status = await savePatternLock({
+          userId,
+          points: check.points,
+          autoLockOnStart: true,
+        });
+        settingsUiState = {
+          ...settingsUiState,
+          patternModalOpen: false,
+          patternStep: 1,
+          patternFirstDraft: [],
+          patternFeedback: null,
+        };
+        setState({
+          appLock: {
+            ...status,
+            locked: false,
+          },
+        });
+        showToast('Patrón 3×3 guardado y activado de forma segura.');
+      } catch (err) {
+        settingsUiState = {
+          ...settingsUiState,
+          patternFeedback: { type: 'error', text: err.message || 'No se pudo guardar el patrón.' },
+        };
+        render(getState());
+      }
+    });
+  }
 }
 
 function readCycleDraftFromForm() {
@@ -928,6 +1246,10 @@ function readCycleDraftFromForm() {
 }
 
 function openExceptionModalForDate(dateStr) {
+  if (!isCurrentUserOwner()) {
+    showToast('Solo el propietario puede modificar turnos laborales.', { variant: 'error' });
+    return;
+  }
   const exceptions = getState().shifts?.exceptions || [];
   const existing = exceptions.find((e) => e.exception_date === dateStr) || null;
   calendarUiState = {
@@ -966,6 +1288,10 @@ function closeExceptionModal() {
 
 function bindShiftsAndCalendarEvents() {
   document.getElementById('btn-edit-cycle')?.addEventListener('click', () => {
+    if (!isCurrentUserOwner()) {
+      showToast('Solo el propietario puede configurar turnos laborales.', { variant: 'error' });
+      return;
+    }
     const cycle = getState().shifts?.cycle;
     shiftsUiState = {
       ...shiftsUiState,
@@ -1092,6 +1418,10 @@ function bindShiftsAndCalendarEvents() {
 
   document.getElementById('form-shift-exception')?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (!isCurrentUserOwner()) {
+      showToast('Solo el propietario puede guardar excepciones de turno.', { variant: 'error' });
+      return;
+    }
     const { session, shifts } = getState();
     if (!session || !shifts?.cycle?.id) return;
 
@@ -1146,6 +1476,10 @@ function bindShiftsAndCalendarEvents() {
   });
 
   document.getElementById('btn-delete-exception')?.addEventListener('click', async (e) => {
+    if (!isCurrentUserOwner()) {
+      showToast('Solo el propietario puede eliminar excepciones de turno.', { variant: 'error' });
+      return;
+    }
     const exceptionDate = e.currentTarget.getAttribute('data-exception-date');
     const { session } = getState();
     if (!session || !exceptionDate) return;
@@ -1220,6 +1554,7 @@ function bindShiftsAndCalendarEvents() {
       const [y, m] = nextDate.split('-').map(Number);
       calendarUiState = { ...calendarUiState, year: y, month: m, selectedDate: nextDate };
       render(getState());
+      refreshAvailabilityForVisibleRange();
       return;
     }
     let { year, month } = calendarUiState;
@@ -1230,6 +1565,7 @@ function bindShiftsAndCalendarEvents() {
     }
     calendarUiState = { ...calendarUiState, year, month };
     render(getState());
+    refreshAvailabilityForVisibleRange();
   });
 
   document.getElementById('btn-cal-next')?.addEventListener('click', () => {
@@ -1239,6 +1575,7 @@ function bindShiftsAndCalendarEvents() {
       const [y, m] = nextDate.split('-').map(Number);
       calendarUiState = { ...calendarUiState, year: y, month: m, selectedDate: nextDate };
       render(getState());
+      refreshAvailabilityForVisibleRange();
       return;
     }
     let { year, month } = calendarUiState;
@@ -1249,11 +1586,13 @@ function bindShiftsAndCalendarEvents() {
     }
     calendarUiState = { ...calendarUiState, year, month };
     render(getState());
+    refreshAvailabilityForVisibleRange();
   });
 
   document.getElementById('btn-cal-today')?.addEventListener('click', () => {
     calendarUiState = createDefaultCalendarUi({ preservePreferences: true });
     render(getState());
+    refreshAvailabilityForVisibleRange();
   });
 
   document.querySelectorAll('[data-cal-date]').forEach((btn) => {
@@ -1537,6 +1876,10 @@ function bindVisitsEvents() {
 
   document.querySelectorAll('[data-send-draft]').forEach((btn) => {
     btn.addEventListener('click', async () => {
+      if (!isCurrentUserOwner()) {
+        showToast('Solo el propietario puede enviar propuestas de visita.', { variant: 'error' });
+        return;
+      }
       const id = btn.getAttribute('data-send-draft');
       const visit = (getState().visits?.items || []).find((v) => v.id === id);
       if (!visit) return;
@@ -1593,6 +1936,10 @@ function bindVisitsEvents() {
 
   document.querySelectorAll('[data-open-change-for]').forEach((btn) => {
     btn.addEventListener('click', () => {
+      if (!isCurrentUserOwner()) {
+        showToast('Solo el propietario puede modificar propuestas de visita.', { variant: 'error' });
+        return;
+      }
       const id = btn.getAttribute('data-open-change-for');
       const visit = (getState().visits?.items || []).find((v) => v.id === id);
       if (!visit) return;
@@ -1958,6 +2305,10 @@ function bindActivitiesEvents() {
 
   document.querySelectorAll('[data-suspend-sport]').forEach((btn) => {
     btn.addEventListener('click', async () => {
+      if (!isCurrentUserOwner()) {
+        showToast('Solo el propietario puede suspender actividades deportivas.', { variant: 'error' });
+        return;
+      }
       const id = btn.getAttribute('data-suspend-sport');
       const activity = (getState().activities?.sportsActivities || []).find((a) => a.id === id);
       if (!activity) return;
@@ -2074,6 +2425,10 @@ function bindSettingsAndInviteEvents() {
 
   document.getElementById('form-create-invitation')?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (!isCurrentUserOwner()) {
+      showToast('Solo el propietario puede invitar miembros.', { variant: 'error' });
+      return;
+    }
     const { session } = getState();
     const householdId = getCurrentHouseholdId();
     if (!session || !householdId) return;
@@ -2118,6 +2473,10 @@ function bindSettingsAndInviteEvents() {
 
   document.querySelectorAll('[data-cancel-invitation]').forEach((btn) => {
     btn.addEventListener('click', async () => {
+      if (!isCurrentUserOwner()) {
+        showToast('Solo el propietario puede cancelar invitaciones.', { variant: 'error' });
+        return;
+      }
       const invId = btn.getAttribute('data-cancel-invitation');
       const { session } = getState();
       const householdId = getCurrentHouseholdId();
@@ -2146,6 +2505,10 @@ function bindSettingsAndInviteEvents() {
 
   document.querySelectorAll('[data-revoke-member]').forEach((btn) => {
     btn.addEventListener('click', async () => {
+      if (!isCurrentUserOwner()) {
+        showToast('Solo el propietario puede administrar miembros.', { variant: 'error' });
+        return;
+      }
       const memberId = btn.getAttribute('data-revoke-member');
       const memberName = btn.getAttribute('data-revoke-name') || 'este miembro';
       const { session } = getState();
@@ -2173,6 +2536,10 @@ function bindSettingsAndInviteEvents() {
   });
 
   document.getElementById('btn-switch-individual')?.addEventListener('click', async () => {
+    if (!isCurrentUserOwner()) {
+      showToast('Solo el propietario puede cambiar la modalidad del hogar.', { variant: 'error' });
+      return;
+    }
     const { session } = getState();
     const householdId = getCurrentHouseholdId();
     if (!session || !householdId) return;
@@ -2199,6 +2566,10 @@ function bindSettingsAndInviteEvents() {
 
   document.getElementById('form-shift-privacy')?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (!isCurrentUserOwner()) {
+      showToast('Solo el propietario puede cambiar la privacidad de sus turnos.', { variant: 'error' });
+      return;
+    }
     const { session, shifts } = getState();
     if (!session || !shifts?.cycle?.id) return;
     const mode = document.getElementById('select-shift-sharing')?.value || 'none';
@@ -2234,9 +2605,9 @@ function bindSettingsAndInviteEvents() {
         decision: 'accept',
       });
       clearPendingInviteToken();
+      await hydrateAuthenticatedUser(session);
       settingsUiState = { ...settingsUiState, busy: false };
       setState({ pendingInvite: null });
-      await hydrateAuthenticatedUser(session);
       navigateTo('inicio');
       showToast('¡Invitación aceptada! Modo compartido activo.');
     } catch (err) {

@@ -89,6 +89,23 @@ export function renderTopBar(state) {
       </div>
 
       <div class="topbar-actions">
+        ${
+          state.appLock?.configured
+            ? `
+              <button
+                type="button"
+                class="icon-btn"
+                id="btn-lock-app"
+                aria-label="Bloquear aplicación con patrón"
+                title="Bloquear pantalla"
+              >
+                ${iconSvg('lock', 18)}
+                <span class="hide-xs">Bloquear</span>
+              </button>
+            `
+            : ''
+        }
+
         <button
           type="button"
           class="icon-btn notif-bell-btn"

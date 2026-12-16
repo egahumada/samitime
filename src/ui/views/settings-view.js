@@ -12,6 +12,62 @@ import {
 } from '../../domain/notifications.js';
 import { formatDateShort } from '../../domain/shifts.js';
 import { escapeHtml, iconSvg } from '../icons.js';
+import { renderPatternPad } from '../components/pattern-pad.js';
+
+function renderPatternSetupModal(settingsUi) {
+  if (!settingsUi?.patternModalOpen) return '';
+  const step = settingsUi.patternStep === 2 ? 2 : 1;
+  const feedback = settingsUi.patternFeedback || null;
+
+  return `
+    <div class="modal-backdrop" id="pattern-setup-backdrop">
+      <div class="modal-card" id="pattern-setup-modal" role="dialog" aria-modal="true" aria-labelledby="pattern-setup-title">
+        <div class="modal-header">
+          <div>
+            <span class="page-eyebrow">Seguridad del dispositivo</span>
+            <h2 class="card-title" id="pattern-setup-title" style="margin-top:4px;">
+              ${step === 1 ? 'Paso 1 de 2 · Dibuja tu nuevo patrón' : 'Paso 2 de 2 · Confirma tu patrón'}
+            </h2>
+          </div>
+          <button type="button" class="btn btn-soft btn-sm" id="btn-close-pattern-setup">Cerrar</button>
+        </div>
+
+        <p class="card-muted" style="margin:0;">
+          ${
+            step === 1
+              ? 'Une al menos 4 puntos en la cuadrícula 3×3. Solo se guarda un hash SHA-256 cifrado en este dispositivo.'
+              : 'Dibuja exactamente el mismo patrón otra vez para activarlo.'
+          }
+        </p>
+
+        <div
+          id="setup-pattern-feedback"
+          class="alert-box ${feedback ? (feedback.type === 'error' ? 'status-error' : 'status-success') : 'sr-only'}"
+          role="status"
+          aria-live="polite"
+        >
+          ${feedback ? escapeHtml(feedback.text) : ''}
+        </div>
+
+        ${renderPatternPad({
+          idPrefix: 'setup-pattern',
+          ariaLabel: step === 1 ? 'Dibujar nuevo patrón 3 por 3' : 'Confirmar patrón 3 por 3',
+        })}
+
+        <div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;">
+          ${
+            step === 2
+              ? `<button type="button" class="btn btn-outline" id="btn-setup-pattern-back">Volver al paso 1</button>`
+              : ''
+          }
+          <button type="button" class="btn btn-primary" id="btn-setup-pattern-confirm">
+            ${step === 1 ? 'Continuar con este patrón' : 'Guardar y activar patrón'}
+          </button>
+        </div>
+      </div>
+    </div>
+  `;
+}
 
 export function renderSettingsView(state, settingsUi = {}) {
   const cfg = getSupabaseConfig();
@@ -507,6 +563,45 @@ export function renderSettingsView(state, settingsUi = {}) {
             : ''
         }
 
+        <article class="card" id="card-pattern-lock">
+          <div class="card-header">
+            <h2 class="card-title">Bloqueo con patrón 3×3</h2>
+            <span class="status-pill ${state.appLock?.configured ? 'status-success' : 'status-warning'}">
+              ${state.appLock?.configured ? 'Activado' : 'Sin configurar'}
+            </span>
+          </div>
+          <p class="card-muted">
+            Protege el acceso rápido en este dispositivo con un patrón visual 3×3 vinculado a tu cuenta autenticada. No reemplaza tu contraseña de Supabase Auth.
+          </p>
+          ${
+            state.appLock?.configured
+              ? `
+                <label class="toggle-row" for="chk-pattern-autolock">
+                  <span>Pedir patrón al abrir SamiTime en este dispositivo</span>
+                  <input type="checkbox" id="chk-pattern-autolock" ${state.appLock.autoLockOnStart ? 'checked' : ''} />
+                </label>
+                <div style="display:flex;gap:10px;flex-wrap:wrap;">
+                  <button type="button" id="btn-lock-now" class="btn btn-primary">
+                    ${iconSvg('lock', 18)}
+                    <span>Bloquear ahora</span>
+                  </button>
+                  <button type="button" id="btn-open-pattern-setup" class="btn btn-soft">
+                    Cambiar patrón
+                  </button>
+                  <button type="button" id="btn-disable-pattern" class="btn btn-outline">
+                    Desactivar patrón
+                  </button>
+                </div>
+              `
+              : `
+                <button type="button" id="btn-open-pattern-setup" class="btn btn-soft btn-block">
+                  ${iconSvg('lock', 18)}
+                  <span>Configurar patrón de bloqueo 3×3</span>
+                </button>
+              `
+          }
+        </article>
+
         <article class="card">
           <h2 class="card-title">Seguridad y sesión</h2>
           <p class="card-muted">
@@ -518,6 +613,7 @@ export function renderSettingsView(state, settingsUi = {}) {
           </button>
         </article>
       </div>
+      ${renderPatternSetupModal(settingsUi)}
     </section>
   `;
 }

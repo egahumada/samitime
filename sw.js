@@ -1,4 +1,4 @@
-const CACHE_NAME = 'samitime-shell-v9-pre-stage8';
+const CACHE_NAME = 'samitime-shell-v10-stage8';
 
 const APP_SHELL_ASSETS = [
   '/',
@@ -18,6 +18,7 @@ const APP_SHELL_ASSETS = [
   '/src/state/store.js',
   '/src/services/theme.js',
   '/src/services/pwa.js',
+  '/src/services/pattern-lock.js',
   '/src/services/supabase-auth.js',
   '/src/services/supabase-db.js',
   '/src/services/shifts-db.js',
@@ -30,8 +31,10 @@ const APP_SHELL_ASSETS = [
   '/src/services/notifications-db.js',
   '/src/ui/icons.js',
   '/src/ui/components/navigation.js',
+  '/src/ui/components/pattern-pad.js',
   '/src/ui/components/toast.js',
   '/src/ui/views/auth-view.js',
+  '/src/ui/views/lock-view.js',
   '/src/ui/views/home-view.js',
   '/src/ui/views/shifts-view.js',
   '/src/ui/views/calendar-view.js',
@@ -45,6 +48,10 @@ const APP_SHELL_ASSETS = [
   '/assets/character/pose-celebrating.png',
   '/assets/character/pose-thumbsup.png',
   '/assets/character/pose-pointing.png',
+  '/assets/character/pose-cheering.png',
+  '/assets/character/pose-diving.png',
+  '/assets/character/pose-kicking.png',
+  '/assets/character/pose-running.png',
   '/icons/icon.svg',
   '/icons/icon-180.png',
   '/icons/icon-192.png',

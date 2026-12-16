@@ -69,6 +69,13 @@ const initialState = {
     swRegistered: false,
     isIOS: false,
   },
+  appLock: {
+    configured: false,
+    locked: false,
+    autoLockOnStart: false,
+    failedAttempts: 0,
+    lockedUntilMs: 0,
+  },
 };
 
 let state = { ...initialState };
