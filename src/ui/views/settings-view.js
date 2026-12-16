@@ -5,6 +5,11 @@ import {
   buildInvitationLink,
   buildInvitationShareText,
 } from '../../domain/household.js';
+import {
+  NOTIFICATION_CATEGORIES,
+  detectBrowserNotificationSupport,
+  normalizeNotificationPreferences,
+} from '../../domain/notifications.js';
 import { formatDateShort } from '../../domain/shifts.js';
 import { escapeHtml, iconSvg } from '../icons.js';
 
@@ -25,6 +30,8 @@ export function renderSettingsView(state, settingsUi = {}) {
   const activeCycle = state.shifts?.cycle || null;
   const currentSharingMode = activeCycle?.shift_sharing_mode || 'none';
   const wantsSharedFlow = isSharedActive || settingsUi.selectedMode === 'family' || pendingInvitations.length > 0;
+  const notifPrefs = normalizeNotificationPreferences(state.notifications?.preferences);
+  const notifSupport = detectBrowserNotificationSupport();
 
   const lastInvite = settingsUi.lastCreatedInvite || null;
   const lastInviteLink = lastInvite?.raw_token ? buildInvitationLink(lastInvite.raw_token) : '';
@@ -264,6 +271,97 @@ export function renderSettingsView(state, settingsUi = {}) {
             `
             : `<p class="field-hint">Configura primero tu ciclo 6×2 en Mis turnos para ajustar esta preferencia.</p>`
         }
+      </article>
+
+      <!-- NOTIFICACIONES Y PREFERENCIAS (ETAPA 7) -->
+      <article class="card" id="card-notification-preferences">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Notificaciones y avisos</h2>
+            <p class="card-muted">
+              Elige qué acontecimientos quieres recibir en tu bandeja interna de SamiTime. Nunca se muestran turnos laborales privados de otra persona.
+            </p>
+          </div>
+          <span class="ev-pill event-visit-confirmed">${iconSvg('bell', 14)} Internas activas</span>
+        </div>
+
+        <form id="form-notification-preferences" class="form-stack">
+          <div class="shift-list">
+            ${NOTIFICATION_CATEGORIES.map(
+              (cat) => `
+                <label class="checkbox-row notif-pref-row" for="pref-${cat.id}">
+                  <input
+                    type="checkbox"
+                    id="pref-${cat.id}"
+                    name="${cat.id}"
+                    ${notifPrefs[cat.id] ? 'checked' : ''}
+                  />
+                  <span>
+                    <strong style="display:block;color:var(--text-primary);">${escapeHtml(cat.label)}</strong>
+                    <span class="field-hint">${escapeHtml(cat.desc)}</span>
+                  </span>
+                </label>
+              `
+            ).join('')}
+          </div>
+
+          <button type="submit" class="btn btn-primary btn-block" ${settingsUi.busy ? 'disabled' : ''}>
+            ${settingsUi.busy ? 'Guardando preferencias…' : 'Guardar preferencias de notificaciones'}
+          </button>
+        </form>
+
+        <hr style="border:0;border-top:1px solid var(--border-subtle);width:100%;margin:4px 0;" />
+
+        <div class="form-stack" id="browser-notif-permission-box">
+          <h3 class="card-title" style="font-size:0.98rem;">Avisos del navegador y compatibilidad</h3>
+          <div class="alert-box status-success">
+            <strong>¿Para qué se usan?</strong> Si autorizas los avisos del navegador en este dispositivo, SamiTime podrá mostrarte alertas locales cuando llegue una propuesta, respuesta o recordatorio mientras tengas la app abierta. No se solicita este permiso automáticamente al abrir la app.
+          </div>
+
+          <div class="info-list">
+            <div class="info-row">
+              <span class="info-key">Notificaciones internas en SamiTime</span>
+              <span class="info-val">Operativas en iPhone, Android y PC</span>
+            </div>
+            <div class="info-row">
+              <span class="info-key">Estado permiso navegador</span>
+              <span class="info-val" id="browser-notif-status-val">
+                ${
+                  notifSupport.permission === 'granted' && notifPrefs.browser_notifications_enabled
+                    ? 'Autorizado y activo (app abierta)'
+                    : notifSupport.permission === 'granted'
+                    ? 'Permiso concedido (pausado en preferencias)'
+                    : notifSupport.permission === 'denied'
+                    ? 'Bloqueado en el navegador'
+                    : notifSupport.permission === 'unsupported'
+                    ? 'No disponible en este navegador'
+                    : 'Sin solicitar aún'
+                }
+              </span>
+            </div>
+            <div class="info-row">
+              <span class="info-key">Web Push con app cerrada</span>
+              <span class="info-val">Pendiente de configuración externa (VAPID / Edge Function)</span>
+            </div>
+          </div>
+
+          <p class="field-hint" style="margin:0;">${escapeHtml(notifSupport.availabilityText)}</p>
+
+          ${
+            notifSupport.hasNotificationApi && notifSupport.permission !== 'denied'
+              ? `
+                <button type="button" id="btn-enable-browser-notifs" class="btn btn-soft btn-block">
+                  ${iconSvg('bell', 18)}
+                  <span>${
+                    notifSupport.permission === 'granted' && notifPrefs.browser_notifications_enabled
+                      ? 'Avisos locales del navegador activos'
+                      : 'Activar avisos del navegador en este dispositivo'
+                  }</span>
+                </button>
+              `
+              : ''
+          }
+        </div>
       </article>
 
       <div class="grid-2">

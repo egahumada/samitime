@@ -13,6 +13,7 @@ import {
   toLocalDateString,
 } from '../../domain/shifts.js';
 import { escapeHtml, iconSvg } from '../icons.js';
+import { renderExportModal } from './export-modal.js';
 import { renderExceptionModal } from './shifts-view.js';
 
 const FILTER_LABELS = [
@@ -423,7 +424,7 @@ function renderDayView(selectedDate, todayStr, sources) {
   `;
 }
 
-export function renderCalendarView(state, calendarUi = {}, exceptionUi = {}) {
+export function renderCalendarView(state, calendarUi = {}, exceptionUi = {}, exportUi = {}) {
   const todayStr = toLocalDateString();
   const [tYear, tMonth] = todayStr.split('-').map(Number);
 
@@ -490,9 +491,15 @@ export function renderCalendarView(state, calendarUi = {}, exceptionUi = {}) {
             <span class="page-eyebrow">Calendario general</span>
             <h1 class="page-title" style="margin-top:6px;">Calendario</h1>
           </div>
-          <button type="button" class="btn btn-soft btn-sm" data-nav="actividades">
-            Colegio y Fútbol
-          </button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-open-calendar-export">
+              ${iconSvg('download', 16)}
+              <span>Exportar / Compartir</span>
+            </button>
+            <button type="button" class="btn btn-soft btn-sm" data-nav="actividades">
+              Colegio y Fútbol
+            </button>
+          </div>
         </div>
         <p class="page-lead">
           Visualiza tus turnos 6×2, días libres, visitas, colegio y fútbol en un solo lugar.
@@ -592,6 +599,7 @@ export function renderCalendarView(state, calendarUi = {}, exceptionUi = {}) {
 
       ${renderEventDetailModal(activeEvent, selectedDate)}
       ${renderExceptionModal(exceptionUi, cycle)}
+      ${renderExportModal(state, calendarUi, exportUi)}
     </section>
   `;
 }

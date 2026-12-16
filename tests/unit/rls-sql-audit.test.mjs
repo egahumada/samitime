@@ -134,3 +134,24 @@ test('Etapa 6 SQL defines hashed invitations, member revocation, mode switching,
   assert.match(rlsTest6, /switch_to_individual_mode/);
   assert.match(rlsTest6, /rollback;/i);
 });
+
+test('Etapa 7 SQL defines notifications and notification_preferences with strict user_id RLS and deduplication', () => {
+  const sql7 = fs.readFileSync(path.join(ROOT, 'supabase/011_etapa7_notifications.sql'), 'utf8');
+  const lower7 = sql7.toLowerCase();
+
+  for (const tbl of ['public.notification_preferences', 'public.notifications']) {
+    assert.ok(lower7.includes(`create table if not exists ${tbl}`), `Missing table ${tbl}`);
+    assert.ok(lower7.includes(`alter table ${tbl} enable row level security`), `RLS not enabled on ${tbl}`);
+  }
+  assert.match(lower7, /revoke all on public\.notification_preferences, public\.notifications from anon/);
+  assert.match(lower7, /unique \(user_id, dedupe_key\)/);
+  assert.match(lower7, /notify_household_on_visit_event/);
+  assert.match(lower7, /is_notification_category_enabled/);
+  assert.equal(/using\s*\(\s*true\s*\)/i.test(sql7), false);
+  assert.equal(/with\s+check\s*\(\s*true\s*\)/i.test(sql7), false);
+
+  const rlsTest7 = fs.readFileSync(path.join(ROOT, 'supabase/012_etapa7_rls_test.sql'), 'utf8');
+  assert.match(rlsTest7, /public\.notifications/);
+  assert.match(rlsTest7, /public\.notification_preferences/);
+  assert.match(rlsTest7, /rollback;/i);
+});

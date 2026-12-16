@@ -88,6 +88,30 @@ import { renderVisitsView } from './ui/views/visits-view.js';
 import { renderActivitiesView } from './ui/views/activities-view.js';
 import { renderSettingsView } from './ui/views/settings-view.js';
 import { renderInviteModal } from './ui/views/invite-modal.js';
+import { renderNotificationsModal } from './ui/views/notifications-modal.js';
+import {
+  buildCalendarExportData,
+  buildCalendarWhatsAppSummary,
+  buildConfirmedVisitsWhatsAppSummary,
+} from './domain/export.js';
+import {
+  renderCalendarToPdf,
+  renderCalendarToPng,
+  shareExportedFileOrFallback,
+  triggerFileDownload,
+} from './services/calendar-export.js';
+import {
+  DEFAULT_NOTIFICATION_PREFERENCES,
+  NOTIFICATION_CATEGORIES,
+} from './domain/notifications.js';
+import {
+  dispatchLocalBrowserNotification,
+  markAllNotificationsRead,
+  markNotificationRead,
+  requestBrowserNotificationPermission,
+  saveNotificationPreferences,
+  syncNotificationsWorkspace,
+} from './services/notifications-db.js';
 
 const PENDING_INVITE_KEY = 'samitime.pending_invite_token';
 
@@ -142,7 +166,23 @@ let visitsUiState = {
   formDraft: null,
   detailVisitId: null,
   shareVisitId: null,
+  shareConfirmedOpen: false,
   historyFilter: 'all',
+};
+
+let exportUiState = {
+  open: false,
+  period: 'week',
+  customStart: '',
+  customEnd: '',
+  audience: 'family',
+  busy: false,
+  lastFallbackNotice: '',
+};
+
+let notificationsUiState = {
+  open: false,
+  busy: false,
 };
 
 let activitiesUiState = {
@@ -277,6 +317,7 @@ async function loadUserShifts(session, householdId = null, isSharedActive = fals
         availability: availData || [],
       },
     });
+    await refreshNotificationsState();
   } catch {
     setState({
       shifts: {
@@ -334,6 +375,7 @@ async function refreshActivitiesState() {
       activityExceptions: data.activityExceptions || [],
     },
   });
+  await refreshNotificationsState();
 }
 
 async function refreshVisitsState() {
@@ -354,6 +396,38 @@ async function refreshVisitsState() {
       visits: visitsData.visits || [],
     },
   });
+  await refreshNotificationsState();
+}
+
+async function refreshNotificationsState() {
+  const st = getState();
+  const session = st.session;
+  if (!session?.access_token) return;
+  const householdId = getCurrentHouseholdId();
+  try {
+    const res = await syncNotificationsWorkspace(session, {
+      householdId,
+      visits: st.visits?.items || [],
+      school: st.activities?.school || null,
+      pickups: st.activities?.pickups || [],
+      sportsActivities: st.activities?.sportsActivities || [],
+      activityExceptions: st.activities?.activityExceptions || [],
+      todayStr: toLocalDateString(),
+    });
+    setState({
+      notifications: {
+        loaded: true,
+        items: res.items || [],
+        preferences: res.preferences || { ...DEFAULT_NOTIFICATION_PREFERENCES },
+      },
+    });
+    const newestUnread = (res.items || []).find((n) => !n.read_at);
+    if (newestUnread) {
+      await dispatchLocalBrowserNotification(newestUnread, res.preferences);
+    }
+  } catch {
+    // Keep existing notification state if sync temporarily unavailable
+  }
 }
 
 async function hydrateAuthenticatedUser(session) {
@@ -448,7 +522,7 @@ function render(state) {
   } else if (state.route === 'turnos') {
     viewHtml = renderShiftsView(state, shiftsUiState);
   } else if (state.route === 'calendario') {
-    viewHtml = renderCalendarView(state, calendarUiState, shiftsUiState);
+    viewHtml = renderCalendarView(state, calendarUiState, shiftsUiState, exportUiState);
   } else if (state.route === 'visitas') {
     viewHtml = renderVisitsView(state, visitsUiState);
   } else if (state.route === 'actividades') {
@@ -468,6 +542,7 @@ function render(state) {
       </div>
       ${renderBottomNav(state)}
       ${renderInviteModal(state, settingsUiState.busy)}
+      ${renderNotificationsModal(state, notificationsUiState)}
     </div>
   `;
 
@@ -767,7 +842,21 @@ function bindEvents() {
       formDraft: null,
       detailVisitId: null,
       shareVisitId: null,
+      shareConfirmedOpen: false,
       historyFilter: 'all',
+    };
+    exportUiState = {
+      open: false,
+      period: 'week',
+      customStart: '',
+      customEnd: '',
+      audience: 'family',
+      busy: false,
+      lastFallbackNotice: '',
+    };
+    notificationsUiState = {
+      open: false,
+      busy: false,
     };
     activitiesUiState = {
       busy: false,
@@ -798,6 +887,7 @@ function bindEvents() {
       visits: { loaded: false, items: [], versionsByVisit: {}, eventsByVisit: {}, actorNames: {} },
       activities: { loaded: false, school: null, pickups: [], sportsActivities: [], activityExceptions: [] },
       calendarSources: { loaded: false, visits: [], activities: [], availability: [] },
+      notifications: { loaded: false, items: [], preferences: { ...DEFAULT_NOTIFICATION_PREFERENCES } },
       recoveryMode: false,
       route: 'inicio',
     });
@@ -806,9 +896,11 @@ function bindEvents() {
   });
 
   bindShiftsAndCalendarEvents();
+  bindExportAndShareEvents();
   bindVisitsEvents();
   bindActivitiesEvents();
   bindSettingsAndInviteEvents();
+  bindNotificationsEvents();
 }
 
 function readCycleDraftFromForm() {
@@ -1520,6 +1612,56 @@ function bindVisitsEvents() {
       render(getState());
     });
   });
+
+  document.getElementById('btn-share-confirmed-visits')?.addEventListener('click', () => {
+    visitsUiState = { ...visitsUiState, shareConfirmedOpen: true };
+    render(getState());
+  });
+
+  document.getElementById('btn-close-confirmed-share')?.addEventListener('click', () => {
+    visitsUiState = { ...visitsUiState, shareConfirmedOpen: false };
+    render(getState());
+  });
+
+  document.getElementById('confirmed-share-backdrop')?.addEventListener('click', (e) => {
+    if (e.target.id === 'confirmed-share-backdrop') {
+      visitsUiState = { ...visitsUiState, shareConfirmedOpen: false };
+      render(getState());
+    }
+  });
+
+  document.getElementById('btn-copy-confirmed-share')?.addEventListener('click', async () => {
+    const text = document.getElementById('confirmed-share-textarea')?.value || '';
+    try {
+      await navigator.clipboard?.writeText(text);
+      showToast('Resumen de visitas confirmadas copiado.');
+    } catch {
+      showToast('Selecciona y copia el texto manualmente.', { variant: 'warning' });
+    }
+  });
+
+  document.getElementById('btn-native-confirmed-share')?.addEventListener('click', async () => {
+    const st = getState();
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://samitime.pages.dev';
+    const text = buildConfirmedVisitsWhatsAppSummary(st.visits?.items || [], {
+      actorNames: st.visits?.actorNames || {},
+      appUrl: `${origin}/#/visitas`,
+    });
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: 'SamiTime — Visitas confirmadas', text });
+      } catch {
+        // User cancelled share sheet
+      }
+    } else {
+      try {
+        await navigator.clipboard?.writeText(text);
+        showToast('Resumen copiado (usa Abrir en WhatsApp para enviarlo).');
+      } catch {
+        showToast('Usa Copiar texto o Abrir en WhatsApp.');
+      }
+    }
+  });
 }
 
 function bindActivitiesEvents() {
@@ -2062,6 +2204,315 @@ function bindSettingsAndInviteEvents() {
   });
 }
 
+function getCalendarExportSourcesFromState(state) {
+  return {
+    cycle: state.shifts?.cycle || null,
+    exceptions: state.shifts?.exceptions || [],
+    visits: state.visits?.items?.length ? state.visits.items : state.calendarSources?.visits || [],
+    activities: state.calendarSources?.activities || [],
+    school: state.activities?.school || state.calendarSources?.school || null,
+    pickups: state.activities?.pickups?.length
+      ? state.activities.pickups
+      : state.calendarSources?.pickups || [],
+    sportsActivities: state.activities?.sportsActivities?.length
+      ? state.activities.sportsActivities
+      : state.calendarSources?.sportsActivities || [],
+    activityExceptions: state.activities?.activityExceptions?.length
+      ? state.activities.activityExceptions
+      : state.calendarSources?.activityExceptions || [],
+    availability: state.calendarSources?.availability || [],
+  };
+}
+
+function buildCurrentExportPayload({ forceFamilySafe = false } = {}) {
+  const st = getState();
+  const todayStr = toLocalDateString();
+  const [tYear, tMonth] = todayStr.split('-').map(Number);
+  const isOwner = st.isHouseholdOwner !== false;
+
+  return buildCalendarExportData({
+    period: exportUiState.period || 'week',
+    anchorDate: calendarUiState.selectedDate || todayStr,
+    year: calendarUiState.year || tYear,
+    month: calendarUiState.month || tMonth,
+    customStart: exportUiState.customStart || todayStr,
+    customEnd: exportUiState.customEnd || todayStr,
+    audience: forceFamilySafe ? 'family' : exportUiState.audience || 'family',
+    isHouseholdOwner: forceFamilySafe ? false : isOwner,
+    householdName: st.activeHousehold?.name || 'SamiTime',
+    sources: getCalendarExportSourcesFromState(st),
+  });
+}
+
+function bindExportAndShareEvents() {
+  document.getElementById('btn-open-calendar-export')?.addEventListener('click', () => {
+    const todayStr = toLocalDateString();
+    exportUiState = {
+      ...exportUiState,
+      open: true,
+      customStart: exportUiState.customStart || calendarUiState.selectedDate || todayStr,
+      customEnd: exportUiState.customEnd || addDays(calendarUiState.selectedDate || todayStr, 6),
+      lastFallbackNotice: '',
+    };
+    render(getState());
+  });
+
+  const closeExport = () => {
+    exportUiState = { ...exportUiState, open: false, busy: false, lastFallbackNotice: '' };
+    render(getState());
+  };
+
+  document.getElementById('btn-close-export-modal')?.addEventListener('click', closeExport);
+  document.getElementById('export-modal-backdrop')?.addEventListener('click', (e) => {
+    if (e.target.id === 'export-modal-backdrop') closeExport();
+  });
+
+  document.getElementById('export-period-select')?.addEventListener('change', (e) => {
+    exportUiState = { ...exportUiState, period: e.currentTarget.value, lastFallbackNotice: '' };
+    render(getState());
+  });
+
+  document.getElementById('export-custom-start')?.addEventListener('change', (e) => {
+    exportUiState = { ...exportUiState, customStart: e.currentTarget.value, lastFallbackNotice: '' };
+    render(getState());
+  });
+
+  document.getElementById('export-custom-end')?.addEventListener('change', (e) => {
+    exportUiState = { ...exportUiState, customEnd: e.currentTarget.value, lastFallbackNotice: '' };
+    render(getState());
+  });
+
+  document.getElementById('export-audience-select')?.addEventListener('change', (e) => {
+    exportUiState = { ...exportUiState, audience: e.currentTarget.value, lastFallbackNotice: '' };
+    render(getState());
+  });
+
+  document.getElementById('btn-export-pdf')?.addEventListener('click', async () => {
+    exportUiState = { ...exportUiState, busy: 'pdf', lastFallbackNotice: '' };
+    render(getState());
+    try {
+      const data = buildCurrentExportPayload();
+      const result = await renderCalendarToPdf(data);
+      triggerFileDownload(result.blob, result.fileName);
+      exportUiState = { ...exportUiState, busy: false };
+      render(getState());
+      showToast('Calendario PDF descargado.');
+    } catch (err) {
+      exportUiState = { ...exportUiState, busy: false };
+      render(getState());
+      showToast(err.message || 'No se pudo generar el PDF.', { variant: 'error' });
+    }
+  });
+
+  document.getElementById('btn-export-png')?.addEventListener('click', async () => {
+    exportUiState = { ...exportUiState, busy: 'png', lastFallbackNotice: '' };
+    render(getState());
+    try {
+      const data = buildCurrentExportPayload();
+      const result = await renderCalendarToPng(data);
+      triggerFileDownload(result.blob, result.fileName);
+      exportUiState = { ...exportUiState, busy: false };
+      render(getState());
+      showToast('Imagen PNG descargada.');
+    } catch (err) {
+      exportUiState = { ...exportUiState, busy: false };
+      render(getState());
+      showToast(err.message || 'No se pudo generar la imagen PNG.', { variant: 'error' });
+    }
+  });
+
+  document.getElementById('btn-share-calendar-wa')?.addEventListener('click', async () => {
+    exportUiState = { ...exportUiState, busy: 'share', lastFallbackNotice: '' };
+    render(getState());
+    try {
+      // Nunca comparte turnos laborales privados al compartir el calendario por WhatsApp
+      const safeData = buildCurrentExportPayload({ forceFamilySafe: true });
+      const png = await renderCalendarToPng(safeData);
+      const origin = typeof window !== 'undefined' ? window.location.origin : 'https://samitime.pages.dev';
+      const summaryText = buildCalendarWhatsAppSummary(safeData, { appUrl: `${origin}/#/calendario` });
+      const shareRes = await shareExportedFileOrFallback({
+        file: png.file,
+        blob: png.blob,
+        fileName: png.fileName,
+        title: safeData.title,
+        text: summaryText,
+      });
+
+      if (shareRes.shared) {
+        exportUiState = { ...exportUiState, busy: false };
+        render(getState());
+        showToast('Menú compartir abierto (sin turnos privados).');
+      } else if (shareRes.cancelled) {
+        exportUiState = { ...exportUiState, busy: false };
+        render(getState());
+      } else {
+        exportUiState = {
+          ...exportUiState,
+          busy: false,
+          lastFallbackNotice:
+            'Tu navegador descargó la imagen PNG del calendario (sin turnos privados). Ahora puedes adjuntarla en WhatsApp o pulsar "Abrir resumen en WhatsApp".',
+        };
+        render(getState());
+        showToast('Imagen descargada para enviar por WhatsApp.');
+      }
+    } catch (err) {
+      exportUiState = { ...exportUiState, busy: false };
+      render(getState());
+      showToast(err.message || 'No se pudo compartir el calendario.', { variant: 'error' });
+    }
+  });
+}
+
+function bindNotificationsEvents() {
+  document.getElementById('btn-open-notifications')?.addEventListener('click', async () => {
+    notificationsUiState = { ...notificationsUiState, open: true };
+    render(getState());
+    await refreshNotificationsState();
+  });
+
+  const closeNotifs = () => {
+    notificationsUiState = { ...notificationsUiState, open: false };
+    render(getState());
+  };
+
+  document.getElementById('btn-close-notifications')?.addEventListener('click', closeNotifs);
+  document.getElementById('notifications-modal-backdrop')?.addEventListener('click', (e) => {
+    if (e.target.id === 'notifications-modal-backdrop') closeNotifs();
+  });
+
+  document.getElementById('btn-go-notif-prefs')?.addEventListener('click', () => {
+    notificationsUiState = { ...notificationsUiState, open: false };
+    navigateTo('configuracion');
+    setTimeout(() => {
+      document.getElementById('card-notification-preferences')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  });
+
+  document.getElementById('btn-mark-all-notifs-read')?.addEventListener('click', async () => {
+    const { session, notifications } = getState();
+    if (!session) return;
+    try {
+      await markAllNotificationsRead(session);
+      const nowIso = new Date().toISOString();
+      setState({
+        notifications: {
+          ...notifications,
+          items: (notifications?.items || []).map((n) => (n.read_at ? n : { ...n, read_at: nowIso })),
+        },
+      });
+      showToast('Todas las notificaciones marcadas como leídas.');
+    } catch (err) {
+      showToast(err.message || 'No se pudieron actualizar.', { variant: 'error' });
+    }
+  });
+
+  document.querySelectorAll('[data-read-notif]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id = btn.getAttribute('data-read-notif');
+      const { session, notifications } = getState();
+      if (!session || !id) return;
+      try {
+        await markNotificationRead(session, id);
+        const nowIso = new Date().toISOString();
+        setState({
+          notifications: {
+            ...notifications,
+            items: (notifications?.items || []).map((n) => (n.id === id ? { ...n, read_at: nowIso } : n)),
+          },
+        });
+      } catch (err) {
+        showToast(err.message || 'No se pudo marcar como leída.', { variant: 'error' });
+      }
+    });
+  });
+
+  document.querySelectorAll('[data-open-notif]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id = btn.getAttribute('data-open-notif');
+      const { session, notifications } = getState();
+      const notif = (notifications?.items || []).find((n) => n.id === id);
+      if (!notif) return;
+
+      if (!notif.read_at && session) {
+        markNotificationRead(session, id).catch(() => {});
+        const nowIso = new Date().toISOString();
+        setState({
+          notifications: {
+            ...notifications,
+            items: (notifications?.items || []).map((n) => (n.id === id ? { ...n, read_at: nowIso } : n)),
+          },
+        });
+      }
+
+      notificationsUiState = { ...notificationsUiState, open: false };
+      if (notif.entity_type === 'visit' && notif.entity_id) {
+        visitsUiState = { ...visitsUiState, detailVisitId: notif.entity_id };
+      }
+      if (notif.event_date && notif.target_route === 'calendario') {
+        const [y, m] = notif.event_date.split('-').map(Number);
+        calendarUiState = { ...calendarUiState, year: y, month: m, selectedDate: notif.event_date };
+      }
+      navigateTo(notif.target_route || 'visitas');
+    });
+  });
+
+  document.getElementById('form-notification-preferences')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const { session, notifications } = getState();
+    if (!session) return;
+
+    const form = new FormData(e.currentTarget);
+    const nextPrefs = {
+      browser_notifications_enabled: Boolean(notifications?.preferences?.browser_notifications_enabled),
+    };
+    for (const cat of NOTIFICATION_CATEGORIES) {
+      nextPrefs[cat.id] = Boolean(form.get(cat.id));
+    }
+
+    settingsUiState = { ...settingsUiState, busy: true };
+    render(getState());
+
+    try {
+      const saved = await saveNotificationPreferences(session, nextPrefs);
+      settingsUiState = { ...settingsUiState, busy: false };
+      setState({
+        notifications: {
+          ...getState().notifications,
+          preferences: saved,
+        },
+      });
+      await refreshNotificationsState();
+      showToast('Preferencias de notificaciones guardadas.');
+    } catch (err) {
+      settingsUiState = { ...settingsUiState, busy: false };
+      render(getState());
+      showToast(err.message || 'No se pudieron guardar las preferencias.', { variant: 'error' });
+    }
+  });
+
+  document.getElementById('btn-enable-browser-notifs')?.addEventListener('click', async () => {
+    const { session, notifications } = getState();
+    if (!session) return;
+
+    const result = await requestBrowserNotificationPermission();
+    try {
+      const saved = await saveNotificationPreferences(session, {
+        ...(notifications?.preferences || DEFAULT_NOTIFICATION_PREFERENCES),
+        browser_notifications_enabled: result.granted,
+      });
+      setState({
+        notifications: {
+          ...getState().notifications,
+          preferences: saved,
+        },
+      });
+      showToast(result.reason, { variant: result.granted ? 'info' : 'warning' });
+    } catch {
+      showToast(result.reason, { variant: result.granted ? 'info' : 'warning' });
+    }
+  });
+}
+
 async function bootstrap() {
   const initialTheme = applyTheme(getStoredTheme());
   const pendingToken = capturePendingInviteFromUrl();
@@ -2109,6 +2560,14 @@ async function bootstrap() {
   }
 
   setState({ ready: true });
+
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && getState().session?.access_token) {
+        refreshNotificationsState();
+      }
+    });
+  }
 }
 
 bootstrap();

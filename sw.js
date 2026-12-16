@@ -1,4 +1,4 @@
-const CACHE_NAME = 'samitime-shell-v7-stage6';
+const CACHE_NAME = 'samitime-shell-v8-stage7';
 
 const APP_SHELL_ASSETS = [
   '/',
@@ -13,6 +13,8 @@ const APP_SHELL_ASSETS = [
   '/src/domain/visits.js',
   '/src/domain/activities.js',
   '/src/domain/household.js',
+  '/src/domain/export.js',
+  '/src/domain/notifications.js',
   '/src/state/store.js',
   '/src/services/theme.js',
   '/src/services/pwa.js',
@@ -23,6 +25,9 @@ const APP_SHELL_ASSETS = [
   '/src/services/visits-db.js',
   '/src/services/activities-db.js',
   '/src/services/household-db.js',
+  '/src/services/pdf-generator.js',
+  '/src/services/calendar-export.js',
+  '/src/services/notifications-db.js',
   '/src/ui/icons.js',
   '/src/ui/components/navigation.js',
   '/src/ui/components/toast.js',
@@ -34,6 +39,8 @@ const APP_SHELL_ASSETS = [
   '/src/ui/views/activities-view.js',
   '/src/ui/views/settings-view.js',
   '/src/ui/views/invite-modal.js',
+  '/src/ui/views/export-modal.js',
+  '/src/ui/views/notifications-modal.js',
   '/assets/character/pose-ready.png',
   '/assets/character/pose-celebrating.png',
   '/assets/character/pose-thumbsup.png',
@@ -103,6 +110,18 @@ self.addEventListener('fetch', (event) => {
         })
         .catch(() => cached);
       return cached || fetchPromise;
+    })
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification?.close();
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+      if (clients.length > 0) {
+        return clients[0].focus();
+      }
+      return self.clients.openWindow('/');
     })
   );
 });

@@ -14,6 +14,7 @@ import {
   splitPlaceForForm,
 } from '../../domain/visits.js';
 import { formatDateLong, formatDateShort, toLocalDateString } from '../../domain/shifts.js';
+import { buildConfirmedVisitsWhatsAppSummary } from '../../domain/export.js';
 import { escapeHtml, iconSvg } from '../icons.js';
 
 function renderOriginPill(visit, actorNames) {
@@ -280,6 +281,42 @@ function renderShareModal(visit) {
           </button>
         </div>
         <a href="${waHref}" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-block">
+          Abrir en WhatsApp
+        </a>
+      </div>
+    </div>
+  `;
+}
+
+function renderConfirmedSummaryShareModal(visits, actorNames, open) {
+  if (!open) return '';
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://samitime.pages.dev';
+  const summary = buildConfirmedVisitsWhatsAppSummary(visits, {
+    actorNames,
+    appUrl: `${origin}/#/visitas`,
+  });
+  const waHref = `https://wa.me/?text=${encodeURIComponent(summary)}`;
+
+  return `
+    <div class="modal-backdrop" id="confirmed-share-backdrop" role="dialog" aria-modal="true" aria-labelledby="confirmed-share-title">
+      <div class="modal-card">
+        <div class="card-header">
+          <h2 id="confirmed-share-title" class="card-title">Compartir visitas confirmadas</h2>
+          <button type="button" class="icon-btn" id="btn-close-confirmed-share" aria-label="Cerrar">✕</button>
+        </div>
+        <p class="card-muted">
+          Revisa el resumen de próximas visitas confirmadas antes de compartirlo. No incluye turnos laborales privados.
+        </p>
+        <textarea class="field-input" id="confirmed-share-textarea" rows="7" readonly style="min-height:152px;resize:vertical;">${escapeHtml(summary)}</textarea>
+        <div class="grid-2">
+          <button type="button" id="btn-copy-confirmed-share" class="btn btn-primary btn-block">
+            Copiar texto
+          </button>
+          <button type="button" id="btn-native-confirmed-share" class="btn btn-soft btn-block">
+            Compartir dispositivo
+          </button>
+        </div>
+        <a href="${waHref}" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-block" id="btn-wa-confirmed-share">
           Abrir en WhatsApp
         </a>
       </div>
@@ -602,7 +639,13 @@ export function renderVisitsView(state, uiState = {}) {
 
       <!-- 3. Próximas visitas confirmadas -->
       <article class="card" id="card-upcoming-visits">
-        <h2 class="card-title">Próximas visitas confirmadas (${dashboard.upcomingConfirmed.length})</h2>
+        <div class="card-header">
+          <h2 class="card-title">Próximas visitas confirmadas (${dashboard.upcomingConfirmed.length})</h2>
+          <button type="button" class="btn btn-soft btn-sm" id="btn-share-confirmed-visits">
+            ${iconSvg('share', 16)}
+            <span>Compartir por WhatsApp</span>
+          </button>
+        </div>
         ${
           dashboard.upcomingConfirmed.length === 0
             ? `<p class="card-muted">Aquí aparecerán todas tus visitas confirmadas próximas.</p>`
@@ -667,6 +710,7 @@ export function renderVisitsView(state, uiState = {}) {
       ${renderVisitFormModal(uiState)}
       ${renderVisitDetailModal(state, uiState)}
       ${renderShareModal(shareVisit)}
+      ${renderConfirmedSummaryShareModal(visits, actorNames, Boolean(uiState.shareConfirmedOpen))}
     </section>
   `;
 }

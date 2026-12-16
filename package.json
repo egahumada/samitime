@@ -6,8 +6,8 @@
   "type": "module",
   "scripts": {
     "dev": "node scripts/dev-server.mjs",
-    "test:unit": "node --test tests/unit/auth-and-config.test.mjs tests/unit/rls-sql-audit.test.mjs tests/unit/pwa-and-headers.test.mjs tests/unit/shifts-domain-and-rls.test.mjs tests/unit/calendar-stage3.test.mjs tests/unit/visits-stage4.test.mjs tests/unit/activities-stage5.test.mjs tests/unit/shared-mode-stage6.test.mjs",
-    "test:e2e": "node tests/e2e/samitime-stage1.mjs && node tests/e2e/samitime-stage2.mjs && node tests/e2e/samitime-stage3.mjs && node tests/e2e/samitime-stage4.mjs && node tests/e2e/samitime-stage5.mjs && node tests/e2e/samitime-stage6.mjs",
+    "test:unit": "node --test tests/unit/auth-and-config.test.mjs tests/unit/rls-sql-audit.test.mjs tests/unit/pwa-and-headers.test.mjs tests/unit/shifts-domain-and-rls.test.mjs tests/unit/calendar-stage3.test.mjs tests/unit/visits-stage4.test.mjs tests/unit/activities-stage5.test.mjs tests/unit/shared-mode-stage6.test.mjs tests/unit/export-notifications-stage7.test.mjs",
+    "test:e2e": "node tests/e2e/samitime-stage1.mjs && node tests/e2e/samitime-stage2.mjs && node tests/e2e/samitime-stage3.mjs && node tests/e2e/samitime-stage4.mjs && node tests/e2e/samitime-stage5.mjs && node tests/e2e/samitime-stage6.mjs && node tests/e2e/samitime-stage7.mjs",
     "test": "npm run test:unit && npm run test:e2e"
   }
 }

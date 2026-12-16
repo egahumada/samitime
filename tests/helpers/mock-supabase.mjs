@@ -29,7 +29,97 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
     school_pickups: [],
     sports_activities: [],
     activity_exceptions: [],
+    notifications: [],
+    notification_preferences: [],
   };
+
+  function isNotifCategoryEnabled(userId, category) {
+    const pref = db.notification_preferences.find((p) => p.user_id === userId);
+    if (!pref) return true;
+    return pref[category] !== false;
+  }
+
+  function insertNotificationSafe(row) {
+    const exists = db.notifications.some(
+      (n) => n.user_id === row.user_id && n.dedupe_key === row.dedupe_key
+    );
+    if (exists) return null;
+    const item = {
+      id: crypto.randomUUID(),
+      created_at: new Date().toISOString(),
+      read_at: null,
+      body: '',
+      metadata: {},
+      ...row,
+    };
+    db.notifications.push(item);
+    return item;
+  }
+
+  function emitVisitEventNotifications(eventRow) {
+    if (!eventRow || eventRow.action === 'created_draft') return;
+    const visit = db.visits.find((v) => v.id === eventRow.visit_id);
+    if (!visit) return;
+    const actor = db.profiles.find((p) => p.id === eventRow.actor_id);
+    const actorName = actor?.display_name || actor?.full_name || 'Otro miembro';
+    const timeText = `${visit.start_time || ''}${visit.end_time ? `–${visit.end_time}` : ''}`;
+
+    let category = '';
+    let title = '';
+    let body = '';
+    if (eventRow.action === 'sent_proposal') {
+      category = 'new_proposal';
+      title = 'Nueva propuesta de visita';
+      body = `${actorName} envió una propuesta para el ${visit.visit_date} (${timeText}).`;
+    } else if (eventRow.action === 'accepted_digital') {
+      category = 'visit_confirmed';
+      title = 'Visita confirmada digitalmente';
+      body = `${actorName} aceptó la visita del ${visit.visit_date} (${timeText}).`;
+    } else if (eventRow.action === 'accepted_external') {
+      category = 'visit_confirmed';
+      title = 'Acuerdo externo confirmado';
+      body = `${actorName} registró acuerdo confirmado para el ${visit.visit_date} (${timeText}).`;
+    } else if (eventRow.action === 'rejected') {
+      category = 'proposal_response';
+      title = 'Propuesta rechazada';
+      body = `${actorName} rechazó la propuesta del ${visit.visit_date} (${timeText}).`;
+    } else if (eventRow.action === 'change_requested' || eventRow.action === 'new_version_proposed') {
+      category = 'change_request';
+      title = 'Solicitud de cambio en visita';
+      body = `${actorName} propuso un cambio para el ${visit.visit_date} (${timeText}).`;
+    } else if (eventRow.action === 'cancelled') {
+      category = 'visit_cancelled';
+      title = 'Visita cancelada';
+      body = `${actorName} canceló la visita del ${visit.visit_date} (${timeText}).`;
+    } else {
+      return;
+    }
+
+    const recipients = db.household_members.filter(
+      (m) => m.household_id === eventRow.household_id && m.status === 'active' && m.user_id !== eventRow.actor_id
+    );
+    for (const member of recipients) {
+      let enabled = isNotifCategoryEnabled(member.user_id, category);
+      if (eventRow.action === 'accepted_digital' && enabled) {
+        enabled = isNotifCategoryEnabled(member.user_id, 'proposal_response');
+      }
+      if (!enabled) continue;
+      insertNotificationSafe({
+        user_id: member.user_id,
+        household_id: eventRow.household_id,
+        category,
+        title,
+        body,
+        event_date: visit.visit_date,
+        event_time: timeText,
+        target_route: 'visitas',
+        entity_type: 'visit',
+        entity_id: visit.id,
+        dedupe_key: `visit_event:${eventRow.id}`,
+        metadata: { action: eventRow.action, visit_id: visit.id, version_number: eventRow.version_number },
+      });
+    }
+  }
 
   function addHouseholdMember(householdId, userId, role = 'member') {
     db.household_members.push({
@@ -558,6 +648,7 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
           }
           const row = { id: crypto.randomUUID(), created_at: new Date().toISOString(), ...body };
           db.visit_events.push(row);
+          emitVisitEventNotifications(row);
           sendJson(res, 201, [row]);
           return;
         }
@@ -653,6 +744,27 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
             ...body,
           };
           db.sports_activities.push(row);
+          if (row.activity_type === 'match' || row.activity_type === 'special') {
+            for (const member of db.household_members.filter(
+              (m) => m.household_id === row.household_id && m.status === 'active' && m.user_id !== uid
+            )) {
+              if (isNotifCategoryEnabled(member.user_id, 'relevant_activity')) {
+                insertNotificationSafe({
+                  user_id: member.user_id,
+                  household_id: row.household_id,
+                  category: 'relevant_activity',
+                  title: row.activity_type === 'match' ? 'Partido programado' : 'Actividad deportiva relevante',
+                  body: `${row.title} el ${row.activity_date} (${row.start_time}–${row.end_time})`,
+                  event_date: row.activity_date,
+                  event_time: `${row.start_time}–${row.end_time}`,
+                  target_route: 'actividades',
+                  entity_type: 'sports_activities',
+                  entity_id: row.id,
+                  dedupe_key: `sport:${row.id}:${row.updated_at}`,
+                });
+              }
+            }
+          }
           sendJson(res, 201, [row]);
           return;
         }
@@ -967,6 +1079,78 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
               )
           );
           sendJson(res, 204, {});
+          return;
+        }
+      }
+
+      if (table === 'notification_preferences') {
+        if (req.method === 'GET') {
+          const eqUser = url.searchParams.get('user_id')?.replace(/^eq\./, '');
+          const rows = db.notification_preferences.filter(
+            (p) => p.user_id === uid && (!eqUser || p.user_id === eqUser)
+          );
+          sendJson(res, 200, rows);
+          return;
+        }
+        if (req.method === 'POST') {
+          const body = await readBody(req);
+          if (body.user_id !== uid) {
+            sendJson(res, 403, { message: 'new row violates row-level security policy for table "notification_preferences"' });
+            return;
+          }
+          const idx = db.notification_preferences.findIndex((p) => p.user_id === uid);
+          const row = {
+            ...(idx >= 0 ? db.notification_preferences[idx] : {}),
+            ...body,
+            user_id: uid,
+            updated_at: new Date().toISOString(),
+          };
+          if (idx >= 0) db.notification_preferences[idx] = row;
+          else db.notification_preferences.push(row);
+          sendJson(res, 200, [row]);
+          return;
+        }
+      }
+
+      if (table === 'notifications') {
+        if (req.method === 'GET') {
+          const eqUser = url.searchParams.get('user_id')?.replace(/^eq\./, '');
+          const rows = db.notifications
+            .filter((n) => n.user_id === uid && (!eqUser || n.user_id === eqUser))
+            .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+          sendJson(res, 200, rows);
+          return;
+        }
+        if (req.method === 'POST') {
+          const body = await readBody(req);
+          const items = Array.isArray(body) ? body : [body];
+          const inserted = [];
+          for (const item of items) {
+            if (item.user_id !== uid || (item.household_id && !isHouseholdMember(item.household_id, uid))) {
+              sendJson(res, 403, { message: 'new row violates row-level security policy for table "notifications"' });
+              return;
+            }
+            const created = insertNotificationSafe(item);
+            if (created) inserted.push(created);
+          }
+          sendJson(res, 201, inserted);
+          return;
+        }
+        if (req.method === 'PATCH') {
+          const eqId = url.searchParams.get('id')?.replace(/^eq\./, '');
+          const eqUser = url.searchParams.get('user_id')?.replace(/^eq\./, '');
+          const isNullRead = url.searchParams.get('read_at') === 'is.null';
+          const body = await readBody(req);
+          const updated = [];
+          for (const n of db.notifications) {
+            if (n.user_id !== uid) continue;
+            if (eqUser && n.user_id !== eqUser) continue;
+            if (eqId && n.id !== eqId) continue;
+            if (isNullRead && n.read_at !== null) continue;
+            Object.assign(n, body);
+            updated.push(n);
+          }
+          sendJson(res, 200, updated);
           return;
         }
       }

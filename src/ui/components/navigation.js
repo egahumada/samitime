@@ -68,6 +68,7 @@ export function renderTopBar(state) {
     'Perfil';
 
   const modeLabel = state.isSharedActive ? 'Modo compartido' : 'Modo individual';
+  const unreadCount = (state.notifications?.items || []).filter((n) => !n.read_at).length;
 
   return `
     <header class="topbar">
@@ -80,6 +81,17 @@ export function renderTopBar(state) {
       </div>
 
       <div class="topbar-actions">
+        <button
+          type="button"
+          class="icon-btn notif-bell-btn"
+          id="btn-open-notifications"
+          aria-label="Notificaciones (${unreadCount} sin leer)"
+          title="Notificaciones"
+        >
+          ${iconSvg('bell', 18)}
+          ${unreadCount > 0 ? `<span class="notif-badge" id="notif-unread-badge">${unreadCount > 99 ? '99+' : unreadCount}</span>` : ''}
+        </button>
+
         <button
           type="button"
           class="icon-btn"

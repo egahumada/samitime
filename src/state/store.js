@@ -49,6 +49,20 @@ const initialState = {
     activities: [],
     availability: [],
   },
+  notifications: {
+    loaded: false,
+    items: [],
+    preferences: {
+      new_proposal: true,
+      proposal_response: true,
+      change_request: true,
+      visit_confirmed: true,
+      visit_cancelled: true,
+      upcoming_visit: true,
+      relevant_activity: true,
+      browser_notifications_enabled: false,
+    },
+  },
   pwa: {
     canInstall: false,
     isStandalone: false,

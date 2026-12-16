@@ -81,7 +81,7 @@ export function renderHomeView(state) {
   return `
     <section class="content-area" data-view="inicio">
       <div class="page-header">
-        <span class="page-eyebrow">Etapa 6 • ${isShared ? 'Modo compartido' : 'Modo individual'}</span>
+        <span class="page-eyebrow">Etapa 7 • ${isShared ? 'Modo compartido' : 'Modo individual'}</span>
         <h1 class="page-title">Hola, ${escapeHtml(displayName)}</h1>
         <p class="page-lead">
           ${
