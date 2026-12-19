@@ -7,6 +7,13 @@ export const SHIFT_TYPES = {
   custom: { id: 'custom', label: 'Otro', defaultStart: '08:00', defaultEnd: '17:00', isOff: false },
 };
 
+export const MANUAL_CYCLE_NAME = 'Manual mes a mes';
+
+export function isManualCycle(cycle) {
+  if (!cycle) return false;
+  return cycle.rotation_mode === 'manual' || cycle.name === MANUAL_CYCLE_NAME;
+}
+
 export function isOffShiftType(shiftType) {
   return shiftType === 'off' || shiftType === 'holiday';
 }
@@ -335,7 +342,45 @@ function applyRotationToCycleDay(baseRaw, cycleNumber, rotationMode = 'none') {
 }
 
 export function computeShiftForDate(dateStr, cycleOrCycles, exceptionsMap = null, correctionsMap = null) {
-  const cycle = resolveCycleForDate(dateStr, cycleOrCycles);
+  const cycles = normalizeCyclesList(cycleOrCycles);
+  const manualCycle = cycles.find(isManualCycle) || null;
+  if (manualCycle) {
+    const correction = correctionsMap?.get(dateStr) || null;
+    const exception = exceptionsMap?.get(dateStr) || null;
+    if (!correction && !exception) {
+      return null;
+    }
+    const base = correction
+      ? normalizeCorrectionScheduled(correction)
+      : {
+          shiftType: 'off',
+          label: 'Sin turno base',
+          startTime: '',
+          endTime: '',
+          crossesMidnight: false,
+          notes: '',
+        };
+    const effective = exception ? normalizeExceptionEffective(exception) : base;
+    return {
+      date: dateStr,
+      cycleId: manualCycle.id || null,
+      cycleStartDate: manualCycle.start_date,
+      rotationMode: 'manual',
+      cycleDay: null,
+      cycleNumber: null,
+      isWorkDay: !isOffShiftType(effective.shiftType),
+      isManual: true,
+      hasCorrection: false,
+      hasException: Boolean(exception),
+      cycleBase: base,
+      base,
+      effective,
+      correction,
+      exception,
+    };
+  }
+
+  const cycle = resolveCycleForDate(dateStr, cycles);
   if (!cycle) {
     return null;
   }
@@ -398,12 +443,13 @@ export function computeShiftForDate(dateStr, cycleOrCycles, exceptionsMap = null
 export function getShiftsSummary(todayStr, cycleOrCycles, exceptions = [], corrections = []) {
   const cycles = normalizeCyclesList(cycleOrCycles);
   if (!cycles.length) return null;
+  const manualMode = cycles.some(isManualCycle);
   const exMap = exceptions instanceof Map ? exceptions : buildExceptionsMap(exceptions);
   const corrMap = corrections instanceof Map ? corrections : buildCorrectionsMap(corrections);
   const today = computeShiftForDate(todayStr, cycles, exMap, corrMap);
 
   const earliestStart = cycles[0].start_date;
-  const futureCycleStart = !today && earliestStart > todayStr ? earliestStart : null;
+  const futureCycleStart = !manualMode && !today && earliestStart > todayStr ? earliestStart : null;
   const scanStart = futureCycleStart || todayStr;
 
   let nextFree = null;
@@ -433,7 +479,7 @@ export function getShiftsSummary(todayStr, cycleOrCycles, exceptions = [], corre
       }
     }
 
-    if (dateStr > todayStr && info.cycleDay === 1 && !nextCycleDate) {
+    if (!manualMode && dateStr > todayStr && info.cycleDay === 1 && !nextCycleDate) {
       nextCycleDate = dateStr;
     }
   }
@@ -443,9 +489,87 @@ export function getShiftsSummary(todayStr, cycleOrCycles, exceptions = [], corre
     nextFree,
     nextCycleDate,
     futureCycleStart,
+    isManualMode: manualMode,
     upcomingDays,
     upcomingFreeDays,
   };
+}
+
+export function getDaysInMonth(year, month1to12) {
+  return new Date(Date.UTC(Number(year), Number(month1to12), 0)).getUTCDate();
+}
+
+export function getMonthDates(year, month1to12) {
+  const days = getDaysInMonth(year, month1to12);
+  const ym = `${year}-${String(month1to12).padStart(2, '0')}`;
+  return Array.from({ length: days }, (_, idx) => `${ym}-${String(idx + 1).padStart(2, '0')}`);
+}
+
+/**
+ * Genera asignaciones 6×2 ÚNICAMENTE dentro del mes indicado (desde `startDay` hasta fin de mes),
+ * dejando todos los meses posteriores en blanco.
+ */
+export function buildMonthManual6x2Plan({
+  year,
+  month,
+  startDay = 1,
+  shiftType = 'morning',
+  cyclePosition = 1,
+  rotationMode = 'forward',
+  shiftTimes = null,
+} = {}) {
+  const daysInMonth = getDaysInMonth(year, month);
+  const clampedStart = Math.max(1, Math.min(daysInMonth, Number(startDay) || 1));
+  const mode = ROTATION_MODES[rotationMode] || ROTATION_MODES.forward;
+  const validShift = ['morning', 'afternoon', 'night'].includes(shiftType) ? shiftType : 'morning';
+  let currentType = validShift;
+  let pos = Math.max(1, Math.min(8, Number(cyclePosition) || 1));
+
+  const resolveTimes = (st) => {
+    const custom = shiftTimes?.[st];
+    const preset = SHIFT_TYPES[st] || SHIFT_TYPES.morning;
+    return {
+      startTime: custom?.startTime || preset.defaultStart,
+      endTime: custom?.endTime || preset.defaultEnd,
+    };
+  };
+
+  const entries = [];
+  for (let day = clampedStart; day <= daysInMonth; day += 1) {
+    const date = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    if (pos <= 6) {
+      const preset = SHIFT_TYPES[currentType] || SHIFT_TYPES.morning;
+      const times = resolveTimes(currentType);
+      entries.push({
+        date,
+        shiftType: currentType,
+        label: preset.label,
+        startTime: times.startTime,
+        endTime: times.endTime,
+      });
+    } else {
+      entries.push({
+        date,
+        shiftType: 'off',
+        label: 'Libre',
+        startTime: '',
+        endTime: '',
+      });
+    }
+
+    pos += 1;
+    if (pos > 8) {
+      pos = 1;
+      if (mode.order) {
+        const idx = mode.order.indexOf(currentType);
+        if (idx >= 0) {
+          currentType = mode.order[(idx + 1) % mode.order.length];
+        }
+      }
+    }
+  }
+
+  return entries;
 }
 
 export function getMonthGrid(year, month1to12) {

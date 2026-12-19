@@ -42,12 +42,14 @@ async function runStage4E2E(appUrl, mock) {
     await page.click('#form-login button[type="submit"]');
     await page.waitForSelector('[data-view="inicio"]');
 
-    // Configure 6x2 cycle first so we can verify shift changes never touch confirmed visits
+    // Configure shifts in Mis turnos first so we can verify shift changes never touch confirmed visits
     await page.click('.sidebar-rail [data-nav="turnos"]');
-    await page.waitForSelector('#form-cycle-config');
-    await page.fill('#cycle-start-date', todayStr);
-    await page.click('#form-cycle-config button[type="submit"]');
-    await page.waitForSelector('#btn-edit-cycle');
+    await page.waitForSelector('#monthly-shift-planner');
+    await page.click('details.manual-quick-6x2 summary');
+    await page.selectOption('#quick-start-day', String(Number(todayStr.slice(8, 10))));
+    await page.click('#btn-apply-quick-6x2');
+    await page.click('#btn-save-manual-month');
+    await page.waitForFunction(() => document.getElementById('planner-unsaved-badge') === null);
 
     // Open Visitas
     await page.click('.sidebar-rail [data-nav="visitas"]');
@@ -111,6 +113,12 @@ async function runStage4E2E(appUrl, mock) {
 
     await page.click('.sidebar-rail [data-nav="calendario"]');
     await page.waitForSelector('.calendar-grid');
+    // Verify visit cells show clear explicit badges (✓ Visita / ⏳ Propuesta) instead of +1
+    const cell1Text = await page.textContent(`[data-cal-date="${visitDate1}"]`);
+    const cell2Text = await page.textContent(`[data-cal-date="${visitDate2}"]`);
+    assert.match(cell1Text, /✓\s*Visita/);
+    assert.match(cell2Text, /⏳\s*Propuesta/);
+    assert.equal(await page.locator('.cal-multi-count').count(), 0);
     await page.click(`[data-cal-date="${visitDate1}"]`);
     const day1Detail = await page.textContent('#calendar-day-detail');
     assert.match(day1Detail, /Visita con Samuel/i);
@@ -128,7 +136,7 @@ async function runStage4E2E(appUrl, mock) {
     await page.waitForSelector('#form-shift-exception');
     await page.selectOption('#ex-kind', 'off');
     await page.click('#form-shift-exception button[type="submit"]');
-    await page.waitForSelector('#btn-edit-cycle');
+    await page.waitForSelector('#exception-modal-backdrop', { state: 'detached' });
 
     await page.click('.sidebar-rail [data-nav="visitas"]');
     await page.waitForSelector('#card-next-confirmed-visit');

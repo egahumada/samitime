@@ -403,7 +403,7 @@ test('Auditoría de seguridad Etapa 8: bloqueo renderizado antes de app-shell y 
   // Owner guards in UI handlers
   assert.ok(appSource.includes("function openShiftModalForDate(dateStr, editMode = 'exception') {\n  if (!isCurrentUserOwner())"));
   assert.ok(appSource.includes('refreshAvailabilityForVisibleRange()'));
-  assert.ok(calendarSource.includes('cycle && isOwner'));
+  assert.ok(calendarSource.includes('isOwner ? renderExceptionModal(exceptionUi, cycle)'));
 
   // All 8 Sami character assets exist on disk and are cached in SW
   const poses = [

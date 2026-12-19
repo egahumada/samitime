@@ -1,4 +1,4 @@
-const CACHE_NAME = 'samitime-shell-v20-shifts-6x2-clarity';
+const CACHE_NAME = 'samitime-shell-v21-manual-months-milu-visits';
 
 const APP_SHELL_ASSETS = [
   '/',

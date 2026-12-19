@@ -102,18 +102,20 @@ function getSamiPoseAndMessage({
       stateKey: 'idle',
       badge: 'Sami listo',
       title: '¡Bienvenido a SamiTime!',
-      text: 'Configura tu ciclo laboral 6×2 en Mis turnos para empezar a proyectar tu calendario.',
+      text: 'Asigna tus turnos mes a mes en Mis turnos para empezar a ver tu calendario.',
     };
   }
 
   if (!summary.today) {
     return {
       stateKey: 'calendario',
-      badge: 'Inicio programado',
+      badge: summary.isManualMode ? 'Sin turno hoy' : 'Inicio programado',
       title: summary.futureCycleStart
         ? `Tu ciclo inicia el ${formatDateShort(summary.futureCycleStart)}`
-        : 'Ciclo programado',
-      text: 'Desde la fecha de inicio elegida en adelante verás tu rotación 6×2 en el calendario.',
+        : 'Hoy sin turno asignado',
+      text: summary.isManualMode
+        ? 'Los días y meses futuros permanecen en blanco hasta que designes el turno correspondiente en Mis turnos.'
+        : 'Desde la fecha de inicio elegida en adelante verás tu rotación 6×2 en el calendario.',
     };
   }
 
@@ -148,7 +150,7 @@ function getSamiPoseAndMessage({
   if (upcomingTraining) {
     return {
       stateKey: 'calendario',
-      badge: `Día ${summary.today.cycleDay} de 8`,
+      badge: summary.today.cycleDay ? `Día ${summary.today.cycleDay} de 8` : 'Turno de hoy',
       title: `Hoy: ${summary.today.effective.label}`,
       text: `Horario ${formatTimeRange(
         summary.today.effective.startTime,
@@ -160,7 +162,7 @@ function getSamiPoseAndMessage({
 
   return {
     stateKey: 'saludo',
-    badge: `Día ${summary.today.cycleDay} de 8`,
+    badge: summary.today.cycleDay ? `Día ${summary.today.cycleDay} de 8` : 'Turno de hoy',
     title: `Hoy: ${summary.today.effective.label}`,
     text: `Horario ${formatTimeRange(
       summary.today.effective.startTime,
@@ -266,7 +268,7 @@ export function renderHomeView(state, samiRuntime = null) {
               ? `
                 <button type="button" class="btn btn-hero" data-nav="turnos">
                   ${iconSvg('shifts', 20)}
-                  <span>${summary ? 'Ver Mis turnos 6×2' : 'Configurar mis turnos 6×2'}</span>
+                  <span>${summary ? 'Ver Mis turnos' : 'Asignar mis turnos'}</span>
                 </button>
               `
               : `

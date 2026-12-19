@@ -43,6 +43,10 @@
 
   --shadow-card: 0 10px 30px rgba(11, 21, 40, 0.06), 0 1px 3px rgba(11, 21, 40, 0.04);
   --shadow-elevated: 0 20px 44px rgba(11, 21, 40, 0.14);
+  --glow-primary: 0 8px 24px rgba(37, 99, 235, 0.28);
+  --hero-gradient: linear-gradient(135deg, #070F20 0%, #132856 48%, #2563EB 84%, #4F46E5 100%);
+  --nav-active-gradient: linear-gradient(135deg, #2563EB 0%, #4F46E5 100%);
+  --card-inset-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.72);
 
   /* Colores diferenciados para turnos (Tema claro) */
   --shift-morning-bg: #E5F8F1;
@@ -102,7 +106,7 @@
   --radius-sm: 12px;
   --radius-pill: 999px;
 
-  --font-sans: "Plus Jakarta Sans", "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  --font-sans: "SF Pro Display", "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
 
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
@@ -148,6 +152,10 @@ html[data-theme="dark"] {
 
   --shadow-card: 0 14px 34px rgba(0, 0, 0, 0.42), 0 1px 2px rgba(0, 0, 0, 0.28);
   --shadow-elevated: 0 22px 48px rgba(0, 0, 0, 0.56);
+  --glow-primary: 0 8px 26px rgba(59, 130, 246, 0.34);
+  --hero-gradient: linear-gradient(135deg, #0A1429 0%, #152D63 52%, #2563EB 86%, #4F46E5 100%);
+  --nav-active-gradient: linear-gradient(135deg, #3B82F6 0%, #6366F1 100%);
+  --card-inset-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.06);
 
   --shift-morning-bg: rgba(16, 185, 129, 0.2);
   --shift-morning-text: #A7F3D0;

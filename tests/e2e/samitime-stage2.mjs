@@ -40,46 +40,51 @@ async function runStage2Desktop(appUrl, mock) {
     await page.click('#form-login button[type="submit"]');
     await page.waitForSelector('[data-view="inicio"]');
 
-    // Navigate to Mis turnos (unconfigured -> opens configurator directly)
+    // Navigate to Mis turnos (Monthly Manual Planner)
     await page.click('.sidebar-rail [data-nav="turnos"]');
-    await page.waitForSelector('#form-cycle-config');
+    await page.waitForSelector('#monthly-shift-planner');
 
-    // Configure cycle starting today with 6 distinct/overnight shifts
-    await page.fill('#cycle-start-date', todayStr);
-    await page.selectOption('#day-type-0', 'morning');
-    await page.fill('#day-start-0', '07:00');
-    await page.fill('#day-end-0', '15:00');
+    // Configure current month using quick 6x2 helper + manual brush taps (Mañana, Tarde, Noche, Otro, Libre)
+    const todayDay = Number(todayStr.slice(8, 10));
+    await page.click('details.manual-quick-6x2 summary');
+    await page.selectOption('#quick-start-day', String(todayDay));
+    await page.selectOption('#quick-shift-type', 'morning');
+    await page.click('#btn-apply-quick-6x2');
 
-    await page.selectOption('#day-type-1', 'afternoon');
-    await page.fill('#day-start-1', '15:00');
-    await page.fill('#day-end-1', '23:00');
+    // Paint specific days within current month for Tarde, Noche, Otro, and Libre
+    const assignManualBrushDay = async (dateStr, brushId) => {
+      const targetYm = dateStr.slice(0, 7);
+      const curYm = todayStr.slice(0, 7);
+      if (targetYm !== curYm) return;
+      await page.click(`[data-shift-brush="${brushId}"]`);
+      await page.click(`[data-manual-day="${dateStr}"]`);
+    };
+    await assignManualBrushDay(todayStr, 'morning');
+    await assignManualBrushDay(addDays(todayStr, 1), 'afternoon');
+    await assignManualBrushDay(addDays(todayStr, 2), 'night');
+    await assignManualBrushDay(addDays(todayStr, 5), 'night');
+    await page.click('[data-shift-brush="custom"]');
+    await page.fill('#brush-custom-label', 'Refuerzo');
+    await page.click(`[data-manual-day="${addDays(todayStr, 3)}"]`);
+    await assignManualBrushDay(addDays(todayStr, 4), 'off');
 
-    await page.selectOption('#day-type-2', 'night');
-    await page.fill('#day-start-2', '23:00');
-    await page.fill('#day-end-2', '07:00');
+    await page.click('#btn-save-manual-month');
+    await page.waitForFunction(
+      () => document.getElementById('planner-unsaved-badge') === null
+    );
 
-    await page.selectOption('#day-type-3', 'custom');
-    await page.fill('#day-label-3', 'Refuerzo');
-    await page.fill('#day-start-3', '09:00');
-    await page.fill('#day-end-3', '17:00');
-
-    await page.selectOption('#day-type-4', 'night');
-    await page.fill('#day-start-4', '22:00');
-    await page.fill('#day-end-4', '06:00');
-
-    await page.selectOption('#day-type-5', 'morning');
-    await page.fill('#day-start-5', '06:30');
-    await page.fill('#day-end-5', '14:30');
-
-    await page.click('#form-cycle-config button[type="submit"]');
-    await page.waitForSelector('#btn-edit-cycle');
+    // Verify next month remains completely blank ("Mes en blanco")
+    await page.click('#btn-shift-month-next');
+    await page.waitForFunction(() =>
+      (document.getElementById('planner-month-status')?.innerText || '').includes('Mes en blanco')
+    );
+    await page.click('#btn-shift-month-today');
 
     // Verify today shift & summary cards
     const turnosText = await page.textContent('[data-view="turnos"]');
     assert.match(turnosText, /Mañana/);
     assert.match(turnosText, /07:00–15:00/);
     assert.match(turnosText, /Próximo día libre/);
-    assert.match(turnosText, /Próximo ciclo/);
     // Night shift crossing midnight displays (+1 día)
     assert.match(turnosText, /23:00–07:00 \(\+1 día\)/);
 
@@ -94,7 +99,7 @@ async function runStage2Desktop(appUrl, mock) {
       targetExDate
     );
 
-    // Verify Calendario integration: differentiated colors, no duplicates, exception dot, day selection
+    // Verify Calendario integration: differentiated colors, no duplicates, exception dot, day selection, and blank next month
     await page.click('.sidebar-rail [data-nav="calendario"]');
     await page.waitForSelector('.calendar-grid');
 
@@ -117,6 +122,20 @@ async function runStage2Desktop(appUrl, mock) {
     assert.equal(calMetrics.hasNight, true);
     assert.equal(calMetrics.hasOff, true);
     assert.equal(calMetrics.exceptionDots, 1);
+
+    // Next month in Calendario must have zero in-month shifts (blank until assigned)
+    await page.click('#btn-cal-next');
+    const nextMonthShifts = await page.evaluate(() =>
+      [...document.querySelectorAll('.cal-cell:not(.outside-month)')].filter(
+        (c) =>
+          c.classList.contains('event-shift-morning') ||
+          c.classList.contains('event-shift-afternoon') ||
+          c.classList.contains('event-shift-night') ||
+          c.classList.contains('event-free')
+      ).length
+    );
+    assert.equal(nextMonthShifts, 0, 'Future months must remain completely blank until designated');
+    await page.click('#btn-cal-today');
 
     // Select modified date in calendar -> verify detail & event modal show original vs exception
     await page.click(`[data-cal-date="${targetExDate}"]`);
@@ -159,7 +178,7 @@ async function runStage2Desktop(appUrl, mock) {
     await page2.waitForSelector('[data-view="inicio"]');
 
     await page2.click('.sidebar-rail [data-nav="turnos"]');
-    await page2.waitForSelector('#btn-edit-cycle');
+    await page2.waitForSelector('#monthly-shift-planner');
     const persistedText = await page2.textContent(`[data-shift-date="${targetExDate}"]`);
     assert.match(persistedText, /Excepción/);
     assert.match(persistedText, /Vacaciones/);
@@ -191,7 +210,8 @@ async function runStage2Desktop(appUrl, mock) {
     await pageB.click('#form-login button[type="submit"]');
     await pageB.waitForSelector('[data-view="inicio"]');
     await pageB.click('.sidebar-rail [data-nav="turnos"]');
-    await pageB.waitForSelector('#form-cycle-config'); // Empty configurator, zero leak of Camila's cycle
+    await pageB.waitForSelector('#monthly-shift-planner'); // Blank planner, zero leak of Camila's shifts
+    assert.match(await pageB.textContent('#planner-month-status'), /Mes en blanco/);
     await ctxB.close();
 
     assert.deepEqual(errors, []);

@@ -2,10 +2,15 @@ import {
   EXCEPTION_KINDS,
   ROTATION_MODES,
   SHIFT_TYPES,
-  createDefaultPattern,
+  buildCorrectionsMap,
+  buildExceptionsMap,
+  computeShiftForDate,
   formatDateLong,
   formatDateShort,
+  formatMonthTitle,
   formatTimeRange,
+  getDaysInMonth,
+  getMonthGrid,
   getShiftsSummary,
   isOffShiftType,
   toLocalDateString,
@@ -27,7 +32,7 @@ export function renderExceptionModal(uiState, cycle) {
   const existing = uiState.existingException || null;
   const existingCorr = uiState.existingCorrection || null;
 
-  // Correction mode fields (A. Corregir turno programado)
+  // Mode A: Assign or edit shift for a specific date
   const corrType = uiState.corrShiftType || existingCorr?.shift_type || 'morning';
   const corrPreset = SHIFT_TYPES[corrType] || SHIFT_TYPES.morning;
   const corrIsOff = isOffShiftType(corrType);
@@ -36,7 +41,7 @@ export function renderExceptionModal(uiState, cycle) {
   const corrCustom = uiState.corrCustomLabel ?? existingCorr?.custom_label ?? '';
   const corrNotes = uiState.corrNotes ?? existingCorr?.notes ?? '';
 
-  // Exception mode fields (B. Excepción temporal)
+  // Mode B: Temporary exception
   const kind = uiState.formKind || existing?.kind || 'replacement';
   const kindMeta = EXCEPTION_KINDS[kind] || EXCEPTION_KINDS.replacement;
   const shiftType =
@@ -54,7 +59,7 @@ export function renderExceptionModal(uiState, cycle) {
       <div class="modal-card">
         <div class="card-header">
           <div>
-            <span class="page-eyebrow">${editMode === 'correction' ? 'A · Corregir turno programado' : 'B · Excepción temporal'}</span>
+            <span class="page-eyebrow">${editMode === 'correction' ? 'Turno del día' : 'Excepción temporal'}</span>
             <h2 id="exception-modal-title" class="card-title" style="margin-top:6px;">
               ${escapeHtml(formatDateLong(dateStr))}
             </h2>
@@ -72,7 +77,7 @@ export function renderExceptionModal(uiState, cycle) {
             role="tab"
             aria-selected="${editMode === 'correction' ? 'true' : 'false'}"
           >
-            Corregir turno programado
+            Asignar / editar turno
           </button>
           <button
             type="button"
@@ -89,7 +94,7 @@ export function renderExceptionModal(uiState, cycle) {
           editMode === 'correction'
             ? `
               <p class="card-muted">
-                Corrige directamente el turno programado para esta fecha (${escapeHtml(dateStr)}) sin crear una excepción y conservando intacto tu ciclo 6×2 y días libres.
+                Designa el turno que corresponde a esta fecha (${escapeHtml(dateStr)}) sin alterar otros días ni meses.
               </p>
 
               <form id="form-shift-correction" class="form-stack">
@@ -97,7 +102,7 @@ export function renderExceptionModal(uiState, cycle) {
                 <input type="hidden" name="cycleId" value="${escapeHtml(cycle?.id || '')}" />
 
                 <div class="field">
-                  <label class="field-label" for="corr-shift-type">Turno programado correcto</label>
+                  <label class="field-label" for="corr-shift-type">Turno para este día</label>
                   <select class="field-input" id="corr-shift-type" name="shiftType">
                     ${Object.values(SHIFT_TYPES)
                       .map(
@@ -121,7 +126,7 @@ export function renderExceptionModal(uiState, cycle) {
                 ${
                   corrIsOff
                     ? `
-                      <span class="field-hint">Este día quedará programado como <strong>${escapeHtml(corrPreset.label)}</strong> sin horario laboral.</span>
+                      <span class="field-hint">Este día quedará designado como <strong>${escapeHtml(corrPreset.label)}</strong> sin horario laboral.</span>
                     `
                     : `
                       <div class="grid-2">
@@ -136,22 +141,21 @@ export function renderExceptionModal(uiState, cycle) {
                       </div>
                     `
                 }
-                <span class="field-hint">Esta corrección NO marca el día como excepción ni altera tus visitas confirmadas.</span>
 
                 <div class="field">
                   <label class="field-label" for="corr-notes">Observación (opcional)</label>
-                  <input class="field-input" id="corr-notes" name="notes" type="text" value="${escapeHtml(corrNotes)}" placeholder="Ej. Turno real ingresado correctamente" />
+                  <input class="field-input" id="corr-notes" name="notes" type="text" value="${escapeHtml(corrNotes)}" placeholder="Ej. Turno asignado del mes" />
                 </div>
 
                 <button type="submit" class="btn btn-primary btn-block" ${uiState.busy ? 'disabled' : ''}>
-                  ${uiState.busy ? 'Guardando…' : 'Guardar corrección programada'}
+                  ${uiState.busy ? 'Guardando…' : 'Guardar turno del día'}
                 </button>
 
                 ${
                   existingCorr
                     ? `
                       <button type="button" id="btn-delete-correction" data-correction-date="${escapeHtml(dateStr)}" class="btn btn-outline btn-block">
-                        Restaurar turno original del ciclo 6×2
+                        Dejar día en blanco
                       </button>
                     `
                     : ''
@@ -232,7 +236,7 @@ export function renderExceptionModal(uiState, cycle) {
                   existing
                     ? `
                       <button type="button" id="btn-delete-exception" data-exception-date="${escapeHtml(dateStr)}" class="btn btn-danger btn-block">
-                        Eliminar excepción y volver al turno programado
+                        Eliminar excepción y volver al turno asignado
                       </button>
                     `
                     : ''
@@ -245,237 +249,292 @@ export function renderExceptionModal(uiState, cycle) {
   `;
 }
 
-function describePatternDays(pattern = []) {
-  if (!Array.isArray(pattern) || pattern.length !== 6) return 'Sin configurar';
-  const firstType = pattern[0]?.shiftType || 'morning';
-  const isUniform = pattern.every((d) => (d.shiftType || 'morning') === firstType);
-  if (isUniform) {
-    if (firstType === 'morning') return '6 Mañanas + 2 Libres';
-    if (firstType === 'afternoon') return '6 Tardes + 2 Libres';
-    if (firstType === 'night') return '6 Noches + 2 Libres';
-    if (firstType === 'off') return '6 Libres + 2 Libres';
-    if (firstType === 'holiday') return '6 Feriados + 2 Libres';
-    return '6 Personalizados + 2 Libres';
-  }
-  const shortCodes = pattern.map((d) => {
-    const t = d.shiftType;
-    if (t === 'morning') return 'M';
-    if (t === 'afternoon') return 'T';
-    if (t === 'night') return 'N';
-    if (t === 'holiday') return 'Fer';
-    if (t === 'off') return 'L';
-    return 'Esp';
-  });
-  return `Mixto (${shortCodes.join('·')}) + 2 L`;
-}
+const PALETTE_BRUSHES = [
+  { id: 'morning', label: 'Mañana', icon: 'sun', pillClass: 'event-shift-morning' },
+  { id: 'afternoon', label: 'Tarde', icon: 'sunset', pillClass: 'event-shift-afternoon' },
+  { id: 'night', label: 'Noche', icon: 'moon', pillClass: 'event-shift-night' },
+  { id: 'off', label: 'Libre', icon: 'leaf', pillClass: 'event-free' },
+  { id: 'holiday', label: 'Feriado', icon: 'leaf', pillClass: 'event-free' },
+  { id: 'custom', label: 'Otro', icon: 'shifts', pillClass: 'event-shift-custom' },
+  { id: 'clear', label: 'Borrar', icon: 'close', pillClass: 'event-visit-muted' },
+];
 
-function renderCycleConfigurator(cycleOrCycles, uiState) {
-  const cycles = Array.isArray(cycleOrCycles) ? cycleOrCycles : cycleOrCycles ? [cycleOrCycles] : [];
-  const editingTarget = uiState.editingCycleId
-    ? cycles.find((c) => c.id === uiState.editingCycleId) || cycles[cycles.length - 1] || null
-    : cycles[cycles.length - 1] || null;
-  const startDate = uiState.draftStartDate || editingTarget?.start_date || toLocalDateString();
-  const rotationMode = uiState.draftRotationMode || editingTarget?.rotation_mode || 'forward';
-  const pattern =
-    uiState.draftPattern ||
-    (Array.isArray(editingTarget?.pattern_days) && editingTarget.pattern_days.length === 6
-      ? editingTarget.pattern_days
-      : createDefaultPattern('morning'));
-  const firstType = pattern[0]?.shiftType || 'morning';
-  const isUniformPattern = pattern.every((d) => (d.shiftType || 'morning') === firstType);
-  const presetValue = isUniformPattern && SHIFT_TYPES[firstType] ? firstType : 'mixed';
-  const patternSummary = describePatternDays(pattern);
-  const futureOverrides = cycles.filter(
-    (c) => c.start_date > startDate && c.id !== uiState.editingCycleId
-  );
+function renderMonthlyPlanner(state, uiState, todayStr) {
+  const [tYear, tMonth] = todayStr.split('-').map(Number);
+  const year = uiState.editorYear || tYear;
+  const month = uiState.editorMonth || tMonth;
+  const monthTitle = formatMonthTitle(year, month);
+  const daysInMonth = getDaysInMonth(year, month);
+  const cells = getMonthGrid(year, month);
+
+  const activeBrush = uiState.activeBrush || 'morning';
+  const shiftTimes = uiState.shiftTimes || {
+    morning: { startTime: SHIFT_TYPES.morning.defaultStart, endTime: SHIFT_TYPES.morning.defaultEnd },
+    afternoon: { startTime: SHIFT_TYPES.afternoon.defaultStart, endTime: SHIFT_TYPES.afternoon.defaultEnd },
+    night: { startTime: SHIFT_TYPES.night.defaultStart, endTime: SHIFT_TYPES.night.defaultEnd },
+  };
+  const customDraft = uiState.customBrush || { label: 'Especial', startTime: '08:00', endTime: '17:00' };
+
+  const corrections = state.shifts?.corrections || [];
+  const exceptions = state.shifts?.exceptions || [];
+  const savedCorrMap = buildCorrectionsMap(corrections);
+  const exMap = buildExceptionsMap(exceptions);
+
+  // Build effective month map from draft (if initialized for this year-month) or saved corrections
+  const ymKey = `${year}-${String(month).padStart(2, '0')}`;
+  const hasDraftForMonth = uiState.draftMonthKey === ymKey && uiState.draftMonthEntries instanceof Map;
+  const monthEntries = new Map();
+  if (hasDraftForMonth) {
+    for (const [d, val] of uiState.draftMonthEntries.entries()) {
+      monthEntries.set(d, val);
+    }
+  } else {
+    for (const [d, c] of savedCorrMap.entries()) {
+      if (d.startsWith(`${ymKey}-`)) {
+        monthEntries.set(d, {
+          date: d,
+          shiftType: c.shift_type,
+          label:
+            c.shift_type === 'custom'
+              ? c.custom_label || 'Turno especial'
+              : SHIFT_TYPES[c.shift_type]?.label || 'Turno',
+          customLabel: c.custom_label || '',
+          startTime: c.start_time || '',
+          endTime: c.end_time || '',
+          notes: c.notes || '',
+        });
+      }
+    }
+  }
+
+  const assignedCount = monthEntries.size;
+  const hasUnsaved = Boolean(hasDraftForMonth && uiState.draftDirty);
+
+  const quickStartDay = Math.max(1, Math.min(daysInMonth, Number(uiState.quickStartDay || 1)));
+  const quickShiftType = uiState.quickShiftType || 'morning';
+  const quickPosition = Number(uiState.quickPosition || 1);
+  const quickRotation = uiState.quickRotation || 'forward';
 
   return `
-    <article class="card" id="cycle-config-card">
-      <div class="card-header">
+    <article class="card" id="monthly-shift-planner">
+      <div class="card-header" style="flex-wrap:wrap;">
         <div>
-          <h2 class="card-title">${cycles.length ? 'Modificar ciclo laboral 6×2' : 'Configurar ciclo laboral 6×2'}</h2>
-          <p class="card-muted">
-            Elige la fecha desde la cual aplica este ciclo (Día 1 en adelante) y tu rotación 6×2. Los días anteriores del calendario conservan su historial y no se sobrescriben.
-          </p>
+          <span class="shift-metric-label">Ingreso manual mes a mes</span>
+          <h2 class="card-title" style="margin-top:4px;">${escapeHtml(monthTitle)}</h2>
         </div>
-        ${
-          cycles.length
-            ? `<button type="button" class="btn btn-outline btn-sm" id="btn-cancel-cycle-config">Volver</button>`
-            : ''
-        }
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span class="ev-pill ${assignedCount > 0 ? 'event-visit-confirmed' : 'event-visit-muted'}" id="planner-month-status">
+            ${assignedCount > 0 ? `${assignedCount} de ${daysInMonth} días asignados` : 'Mes en blanco'}
+          </span>
+          ${
+            hasUnsaved
+              ? `<span class="ev-pill event-visit-proposed" id="planner-unsaved-badge">Cambios sin guardar</span>`
+              : ''
+          }
+        </div>
       </div>
 
-      <form id="form-cycle-config" class="form-stack">
-        <div class="grid-2">
-          <div class="field">
-            <label class="field-label" for="cycle-start-date">Aplicar desde fecha (Día 1)</label>
-            <input
-              class="field-input"
-              id="cycle-start-date"
-              name="startDate"
-              type="date"
-              value="${escapeHtml(startDate)}"
-              required
-            />
-            <span class="field-hint">Solo aplica desde este día en adelante (no modifica días anteriores).</span>
-          </div>
+      <div class="calendar-toolbar">
+        <button type="button" class="btn btn-outline btn-sm cal-nav-prev" id="btn-shift-month-prev">← Mes anterior</button>
+        <div class="calendar-toolbar-center">
+          <button type="button" class="btn btn-soft btn-sm" id="btn-shift-month-today">Mes actual</button>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm cal-nav-next" id="btn-shift-month-next">Mes siguiente →</button>
+      </div>
 
-          <div class="field">
-            <label class="field-label" for="cycle-first-preset">Tipo de jornada 6×2 (6 trabajo + 2 libres)</label>
-            <div style="display:flex;gap:8px;">
-              <select class="field-input" id="cycle-first-preset">
-                ${
-                  presetValue === 'mixed'
-                    ? `<option value="mixed" selected>Personalizado / mixto (ver detalle abajo)</option>`
-                    : ''
-                }
-                <option value="morning" ${presetValue === 'morning' ? 'selected' : ''}>6 Mañanas + 2 Libres</option>
-                <option value="afternoon" ${presetValue === 'afternoon' ? 'selected' : ''}>6 Tardes + 2 Libres</option>
-                <option value="night" ${presetValue === 'night' ? 'selected' : ''}>6 Noches + 2 Libres</option>
-                <option value="custom" ${presetValue === 'custom' ? 'selected' : ''}>6 Días personalizados (Otro)</option>
-              </select>
-              <button type="button" class="btn btn-soft btn-sm" id="btn-apply-cycle-preset">Aplicar</button>
-            </div>
-            <span class="field-hint">Bloque actual: <strong>${escapeHtml(patternSummary)}</strong>. Al elegir una opción se completan automáticamente los 6 días de trabajo iguales más 2 días libres.</span>
-          </div>
+      <div class="planner-step-box">
+        <div class="planner-step-header">
+          <strong>1. Elige un turno y toca los días del calendario</strong>
+          <button type="button" class="btn btn-outline btn-xs" id="btn-toggle-shift-times">
+            ${uiState.showDefaultTimes ? 'Ocultar horarios' : 'Ajustar horarios'}
+          </button>
+        </div>
+
+        <div class="shift-palette" role="radiogroup" aria-label="Paleta rápida de turnos">
+          ${PALETTE_BRUSHES.map((b) => {
+            const isActive = activeBrush === b.id;
+            const timeHint =
+              b.id === 'morning' || b.id === 'afternoon' || b.id === 'night'
+                ? `${shiftTimes[b.id]?.startTime || SHIFT_TYPES[b.id].defaultStart}–${shiftTimes[b.id]?.endTime || SHIFT_TYPES[b.id].defaultEnd}`
+                : '';
+            return `
+              <button
+                type="button"
+                class="palette-chip ${b.pillClass} ${isActive ? 'is-active' : ''}"
+                data-shift-brush="${b.id}"
+                aria-pressed="${isActive ? 'true' : 'false'}"
+              >
+                ${iconSvg(b.icon, 15)}
+                <span>${escapeHtml(b.label)}</span>
+                ${timeHint ? `<small>${escapeHtml(timeHint)}</small>` : ''}
+              </button>
+            `;
+          }).join('')}
         </div>
 
         ${
-          futureOverrides.length > 0
+          activeBrush === 'custom'
             ? `
-              <div class="alert-box status-warning" id="cycle-future-override-alert">
-                <strong>Hay ${futureOverrides.length} tramo${futureOverrides.length === 1 ? '' : 's'} guardado${futureOverrides.length === 1 ? '' : 's'} después del ${escapeHtml(formatDateShort(startDate))}</strong>
-                (desde ${escapeHtml(futureOverrides.map((f) => formatDateShort(f.start_date)).join(', '))}).
-                <label class="checkbox-row" style="margin-top:8px;min-height:32px;">
-                  <input type="checkbox" id="chk-replace-future-cycles" name="replaceFutureCycles" checked />
-                  <span>Reemplazar tramos posteriores a esta fecha para mantener la secuencia 6×2 continua</span>
-                </label>
+              <div class="planner-subpanel" id="custom-brush-panel">
+                <div class="grid-3">
+                  <div class="field">
+                    <label class="field-label" for="brush-custom-label">Nombre</label>
+                    <input class="field-input" id="brush-custom-label" type="text" value="${escapeHtml(customDraft.label)}" placeholder="Ej. Refuerzo" />
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="brush-custom-start">Inicio</label>
+                    <input class="field-input" id="brush-custom-start" type="time" value="${escapeHtml(customDraft.startTime)}" />
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="brush-custom-end">Término</label>
+                    <input class="field-input" id="brush-custom-end" type="time" value="${escapeHtml(customDraft.endTime)}" />
+                  </div>
+                </div>
               </div>
             `
             : ''
         }
 
-        <div class="field">
-          <label class="field-label" for="cycle-rotation-mode">Rotación cada ciclo 6×2 (días 7 y 8 siempre libres)</label>
-          <select class="field-input" id="cycle-rotation-mode" name="rotationMode">
-            ${Object.values(ROTATION_MODES)
-              .map(
-                (m) =>
-                  `<option value="${m.id}" ${rotationMode === m.id ? 'selected' : ''}>${escapeHtml(m.label)}</option>`
-              )
-              .join('')}
-          </select>
+        ${
+          uiState.showDefaultTimes
+            ? `
+              <div class="planner-subpanel" id="default-times-panel">
+                <p class="field-hint" style="margin:0 0 8px;">Horarios que se aplican al tocar Mañana, Tarde o Noche:</p>
+                <div class="grid-3">
+                  ${['morning', 'afternoon', 'night']
+                    .map((key) => {
+                      const label = SHIFT_TYPES[key].label;
+                      const st = shiftTimes[key] || {
+                        startTime: SHIFT_TYPES[key].defaultStart,
+                        endTime: SHIFT_TYPES[key].defaultEnd,
+                      };
+                      return `
+                        <div class="field">
+                          <label class="field-label">${escapeHtml(label)}</label>
+                          <div style="display:flex;gap:6px;align-items:center;">
+                            <input class="field-input default-shift-time" data-default-shift="${key}" data-bound="start" type="time" value="${escapeHtml(st.startTime)}" />
+                            <span>–</span>
+                            <input class="field-input default-shift-time" data-default-shift="${key}" data-bound="end" type="time" value="${escapeHtml(st.endTime)}" />
+                          </div>
+                        </div>
+                      `;
+                    })
+                    .join('')}
+                </div>
+              </div>
+            `
+            : ''
+        }
+      </div>
+
+      <div class="planner-step-box">
+        <strong>2. Toca cada día de ${escapeHtml(monthTitle)}</strong>
+        <div class="calendar-weekdays" aria-hidden="true">
+          <span>Lun</span><span>Mar</span><span>Mié</span><span>Jue</span><span>Vie</span><span>Sáb</span><span>Dom</span>
         </div>
 
-        <div class="shift-list">
-          ${pattern
-            .map((day, idx) => {
-              const type = day.shiftType || 'morning';
-              const isCustom = type === 'custom';
-              const isDayOff = isOffShiftType(type);
-              const dayKindTag = type === 'holiday' ? 'Feriado' : isDayOff ? 'Libre' : 'Laboral';
+        <div class="calendar-grid manual-month-grid" role="grid" aria-label="Turnos de ${escapeHtml(monthTitle)}">
+          ${cells
+            .map((cell) => {
+              if (!cell.inMonth) {
+                return `<div class="cal-cell outside-month is-placeholder" aria-hidden="true"><span class="cal-day-num">${cell.dayNumber}</span></div>`;
+              }
+              const entry = monthEntries.get(cell.date) || null;
+              const ex = exMap.get(cell.date) || null;
+              const isToday = cell.date === todayStr;
+              const stClass = entry ? shiftClass(entry.shiftType) : 'is-blank';
+              const shortText = entry
+                ? entry.shiftType === 'custom'
+                  ? entry.customLabel || entry.label || 'Otro'
+                  : SHIFT_TYPES[entry.shiftType]?.label || entry.label || 'Turno'
+                : '—';
+              const timeSub =
+                entry && !isOffShiftType(entry.shiftType) && entry.startTime && entry.endTime
+                  ? `${entry.startTime}–${entry.endTime}`
+                  : '';
+
               return `
-                <div class="cycle-day-card" data-cycle-day="${idx + 1}">
-                  <div class="cycle-day-header">
-                    <strong>Día ${idx + 1} (${dayKindTag})</strong>
-                    <span class="shift-badge ${shiftClass(type)}">
-                      ${escapeHtml(isCustom ? day.label || 'Otro' : SHIFT_TYPES[type]?.label || 'Mañana')}
-                    </span>
-                  </div>
-
-                  <div class="cycle-day-grid">
-                    <div class="field">
-                      <label class="field-label" for="day-type-${idx}">Tipo de turno</label>
-                      <select class="field-input cycle-day-type" id="day-type-${idx}" name="type_${idx}" data-day-idx="${idx}">
-                        ${Object.values(SHIFT_TYPES)
-                          .map(
-                            (t) => `<option value="${t.id}" ${type === t.id ? 'selected' : ''}>${escapeHtml(t.label)}</option>`
-                          )
-                          .join('')}
-                      </select>
-                    </div>
-
-                    ${
-                      isDayOff
-                        ? `
-                          <div class="field" style="grid-column:span 2;justify-content:center;">
-                            <span class="field-hint" style="margin:0;">Sin horario laboral (${escapeHtml(dayKindTag)}).</span>
-                          </div>
-                        `
-                        : `
-                          <div class="field">
-                            <label class="field-label" for="day-start-${idx}">Inicio</label>
-                            <input
-                              class="field-input"
-                              id="day-start-${idx}"
-                              name="start_${idx}"
-                              type="time"
-                              value="${escapeHtml(day.startTime || '07:00')}"
-                              required
-                            />
-                          </div>
-
-                          <div class="field">
-                            <label class="field-label" for="day-end-${idx}">Término</label>
-                            <input
-                              class="field-input"
-                              id="day-end-${idx}"
-                              name="end_${idx}"
-                              type="time"
-                              value="${escapeHtml(day.endTime || '15:00')}"
-                              required
-                            />
-                          </div>
-                        `
-                    }
-                  </div>
-
-                  ${
-                    isCustom
-                      ? `
-                        <div class="field">
-                          <label class="field-label" for="day-label-${idx}">Nombre personalizado</label>
-                          <input
-                            class="field-input"
-                            id="day-label-${idx}"
-                            name="label_${idx}"
-                            type="text"
-                            value="${escapeHtml(day.label || '')}"
-                            placeholder="Ej. Turno intermedio"
-                            required
-                          />
-                        </div>
-                      `
-                      : ''
-                  }
-                </div>
+                <button
+                  type="button"
+                  class="cal-cell manual-day-btn ${stClass} ${isToday ? 'is-today' : ''}"
+                  data-manual-day="${escapeHtml(cell.date)}"
+                  aria-label="${escapeHtml(`${cell.date}: ${entry ? shortText : 'En blanco'}`)}"
+                >
+                  ${ex ? `<span class="cal-exception-dot" title="Tiene excepción temporal"></span>` : ''}
+                  <span class="cal-day-num">${cell.dayNumber}</span>
+                  <span class="cal-shift-short">${escapeHtml(shortText)}</span>
+                  ${timeSub ? `<span class="manual-day-time">${escapeHtml(timeSub)}</span>` : ''}
+                </button>
               `;
             })
             .join('')}
-
-          ${
-            pattern.some((d) => isOffShiftType(d.shiftType))
-              ? `
-                <div class="alert-box status-warning">
-                  Tienes días marcados como <strong>Libre o Feriado</strong> dentro de los Días 1–6, por lo que trabajarás menos de 6 días en este bloque. Si buscas una jornada <strong>6×2 completa (6 de trabajo + 2 libres)</strong>, selecciona arriba <em>6 Mañanas</em>, <em>6 Tardes</em> o <em>6 Noches + 2 Libres</em> y aplica días libres/feriados puntuales desde el Calendario.
-                </div>
-              `
-              : ''
-          }
-
-          <div class="shift-row">
-            <div class="shift-row-main">
-              <span class="shift-row-date">Días 7 y 8 del ciclo</span>
-              <span class="shift-row-time">Descanso consecutivo automático (—)</span>
-            </div>
-            <span class="shift-badge shift-off">Libre × 2 días</span>
-          </div>
         </div>
+      </div>
 
-        <button type="submit" class="btn btn-primary btn-block" ${uiState.busy ? 'disabled' : ''}>
-          ${uiState.busy ? 'Guardando ciclo…' : 'Guardar configuración 6×2'}
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+        <button type="button" class="btn btn-primary" style="flex:1;min-width:210px;" id="btn-save-manual-month" ${uiState.busy ? 'disabled' : ''}>
+          ${uiState.busy ? 'Guardando…' : `Guardar turnos de ${escapeHtml(monthTitle)}`}
         </button>
-      </form>
+        <button type="button" class="btn btn-outline btn-sm" id="btn-clear-manual-month" ${uiState.busy ? 'disabled' : ''}>
+          Limpiar mes (dejar en blanco)
+        </button>
+      </div>
+
+      <details class="manual-quick-6x2" ${uiState.quickOpen ? 'open' : ''}>
+        <summary>
+          <span><strong>Asistente rápido 6×2</strong> · Rellenar solo ${escapeHtml(monthTitle)}</span>
+        </summary>
+        <div class="manual-quick-body">
+          <p class="field-hint" style="margin:0 0 10px;">
+            Rellena automáticamente desde el día indicado hasta el último día de <strong>${escapeHtml(monthTitle)}</strong> respetando 6 días de trabajo + 2 días libres. <strong>Los meses posteriores siguen quedando en blanco.</strong>
+          </p>
+          <div class="grid-2">
+            <div class="field">
+              <label class="field-label" for="quick-start-day">Desde el día del mes</label>
+              <select class="field-input" id="quick-start-day">
+                ${Array.from({ length: daysInMonth }, (_, i) => i + 1)
+                  .map((d) => `<option value="${d}" ${quickStartDay === d ? 'selected' : ''}>Día ${d}</option>`)
+                  .join('')}
+              </select>
+            </div>
+            <div class="field">
+              <label class="field-label" for="quick-shift-type">Turno de inicio</label>
+              <select class="field-input" id="quick-shift-type">
+                <option value="morning" ${quickShiftType === 'morning' ? 'selected' : ''}>Mañana</option>
+                <option value="afternoon" ${quickShiftType === 'afternoon' ? 'selected' : ''}>Tarde</option>
+                <option value="night" ${quickShiftType === 'night' ? 'selected' : ''}>Noche</option>
+              </select>
+            </div>
+            <div class="field">
+              <label class="field-label" for="quick-position">Empieza en el bloque 6×2</label>
+              <select class="field-input" id="quick-position">
+                <option value="1" ${quickPosition === 1 ? 'selected' : ''}>Día 1 de 6 (Trabajo)</option>
+                <option value="2" ${quickPosition === 2 ? 'selected' : ''}>Día 2 de 6 (Trabajo)</option>
+                <option value="3" ${quickPosition === 3 ? 'selected' : ''}>Día 3 de 6 (Trabajo)</option>
+                <option value="4" ${quickPosition === 4 ? 'selected' : ''}>Día 4 de 6 (Trabajo)</option>
+                <option value="5" ${quickPosition === 5 ? 'selected' : ''}>Día 5 de 6 (Trabajo)</option>
+                <option value="6" ${quickPosition === 6 ? 'selected' : ''}>Día 6 de 6 (Trabajo)</option>
+                <option value="7" ${quickPosition === 7 ? 'selected' : ''}>Libre 1 de 2 (Descanso)</option>
+                <option value="8" ${quickPosition === 8 ? 'selected' : ''}>Libre 2 de 2 (Descanso)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label class="field-label" for="quick-rotation">Al completar cada 6×2</label>
+              <select class="field-input" id="quick-rotation">
+                ${Object.values(ROTATION_MODES)
+                  .map(
+                    (m) =>
+                      `<option value="${m.id}" ${quickRotation === m.id ? 'selected' : ''}>${escapeHtml(m.shortLabel)}</option>`
+                  )
+                  .join('')}
+              </select>
+            </div>
+          </div>
+          <button type="button" class="btn btn-soft btn-block" id="btn-apply-quick-6x2" style="margin-top:10px;">
+            Aplicar 6×2 solo en ${escapeHtml(monthTitle)}
+          </button>
+        </div>
+      </details>
     </article>
   `;
 }
@@ -489,7 +548,7 @@ export function renderShiftsView(state, uiState = {}) {
           <span class="page-eyebrow">Modo compartido • Acceso familiar</span>
           <h1 class="page-title">Turnos laborales protegidos</h1>
           <p class="page-lead">
-            La administración del ciclo 6×2 y sus ajustes pertenece exclusivamente al propietario. Como miembro autorizado puedes consultar todos los turnos y horarios en el Calendario, responder propuestas de visitas y registrar acuerdos externos.
+            La administración de los turnos pertenece exclusivamente al propietario. Como miembro autorizado puedes consultar los turnos asignados en el Calendario, responder propuestas de visitas y registrar acuerdos externos.
           </p>
         </div>
         <article class="card">
@@ -519,24 +578,10 @@ export function renderShiftsView(state, uiState = {}) {
   const exceptions = state.shifts?.exceptions || [];
   const todayStr = toLocalDateString();
 
-  if (!cycles.length || uiState.editingCycle) {
-    return `
-      <section class="content-area" data-view="turnos">
-        <div class="page-header">
-          <span class="page-eyebrow">Mis turnos • Sistema 6×2 rotativo</span>
-          <h1 class="page-title">Mis turnos</h1>
-          <p class="page-lead">
-            Configura tu bloque de 6 días laborales y 2 libres rotativos desde la fecha elegida en adelante.
-          </p>
-        </div>
-
-        ${renderCycleConfigurator(cycles, uiState)}
-      </section>
-    `;
-  }
-
-  const summary = getShiftsSummary(todayStr, cycles, exceptions, corrections);
-  const todayInfo = summary?.today || null;
+  const summary = cycles.length ? getShiftsSummary(todayStr, cycles, exceptions, corrections) : null;
+  const todayInfo =
+    summary?.today ||
+    computeShiftForDate(todayStr, cycles, buildExceptionsMap(exceptions), buildCorrectionsMap(corrections));
   const nextFree = summary?.nextFree || null;
 
   const daysLeftText =
@@ -546,41 +591,42 @@ export function renderShiftsView(state, uiState = {}) {
       ? 'Falta 1 día'
       : nextFree && nextFree.daysRemaining > 1
       ? `Faltan ${nextFree.daysRemaining} días`
-      : '—';
+      : 'Según días asignados';
 
   return `
     <section class="content-area" data-view="turnos">
       <div class="page-header">
         <div class="card-header">
           <div>
-            <span class="page-eyebrow">Mis turnos • Sistema 6×2 rotativo</span>
+            <span class="page-eyebrow">Mis turnos • Manual mes a mes</span>
             <h1 class="page-title" style="margin-top:6px;">Mis turnos</h1>
           </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button type="button" class="btn btn-soft btn-sm" id="btn-edit-cycle">
-              ${iconSvg('settings', 18)}
-              <span>Configurar / cambiar desde fecha</span>
-            </button>
-          </div>
+          <button type="button" class="btn btn-soft btn-sm" data-nav="calendario">
+            ${iconSvg('calendar', 18)}
+            <span>Ver Calendario</span>
+          </button>
         </div>
+        <p class="page-lead">
+          Designa tus turnos mes a mes tocando los días o usando el asistente 6×2 para el mes. Los meses futuros permanecen en blanco hasta que los asignes.
+        </p>
       </div>
+
+      ${renderMonthlyPlanner(state, uiState, todayStr)}
 
       <article class="card card-hero">
         <div class="card-header">
           <div>
-            <span class="shift-metric-label" style="color:rgba(242,238,227,0.82);">Turno de hoy • ${escapeHtml(formatDateShort(todayStr))}</span>
+            <span class="shift-metric-label" style="color:rgba(242,238,227,0.82);">Hoy • ${escapeHtml(formatDateShort(todayStr))}</span>
             <h2 class="page-title" style="margin-top:4px;">${
-              todayInfo
-                ? escapeHtml(todayInfo.effective.label)
-                : `Inicia el ${escapeHtml(formatDateShort(summary.futureCycleStart))}`
+              todayInfo ? escapeHtml(todayInfo.effective.label) : 'Sin turno asignado'
             }</h2>
           </div>
           <span class="shift-badge ${todayInfo ? shiftClass(todayInfo.effective.shiftType) : 'shift-off'}">
-            ${todayInfo ? `Día ${todayInfo.cycleDay} de 8` : 'Pendiente de inicio'}
+            ${todayInfo ? (todayInfo.cycleDay ? `Día ${todayInfo.cycleDay} de 8` : 'Asignado') : 'En blanco'}
           </span>
         </div>
 
-        <p class="card-muted" style="font-size:1.05rem;font-weight:700;">
+        <p class="card-muted" style="font-size:1.02rem;font-weight:700;">
           ${
             todayInfo
               ? `Horario de hoy: ${escapeHtml(
@@ -590,150 +636,96 @@ export function renderShiftsView(state, uiState = {}) {
                     todayInfo.effective.shiftType
                   )
                 )}`
-              : `Tu ciclo comienza desde el ${escapeHtml(formatDateLong(summary.futureCycleStart))} en adelante.`
+              : 'No hay turno designado para hoy. Puedes asignarlo arriba en el planificador mensual.'
           }
         </p>
 
         ${
           todayInfo?.hasException
-            ? `<span class="exception-tag">Excepción temporal · Programado: ${escapeHtml(todayInfo.base.label)}</span>`
-            : todayInfo?.hasCorrection
-            ? `<span class="correction-tag">Turno programado corregido</span>`
+            ? `<span class="exception-tag">Excepción temporal · Base: ${escapeHtml(todayInfo.base.label)}</span>`
             : ''
         }
 
         <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-hero btn-sm" data-open-correction="${escapeHtml(todayStr)}">
+            ${todayInfo ? 'Editar turno de hoy' : 'Asignar turno de hoy'}
+          </button>
           ${
             todayInfo
               ? `
-                <button type="button" class="btn btn-hero btn-sm" data-open-correction="${escapeHtml(todayStr)}">
-                  Corregir turno de hoy
-                </button>
                 <button type="button" class="btn btn-outline btn-sm" style="color:#FFFFFF;border-color:rgba(255,255,255,0.45);" data-open-exception="${escapeHtml(todayStr)}">
                   ${todayInfo.hasException ? 'Editar / quitar excepción' : '+ Excepción temporal'}
                 </button>
               `
               : ''
           }
-          <button type="button" class="btn btn-outline btn-sm" style="color:#FFFFFF;border-color:rgba(255,255,255,0.45);" data-nav="calendario">
-            Ver en Calendario
-          </button>
         </div>
       </article>
 
-      <div class="grid-3">
+      <div class="grid-2">
         <article class="card shift-metric-card">
-          <span class="shift-metric-label">Próximo día libre</span>
+          <span class="shift-metric-label">Próximo día libre asignado</span>
           <span class="shift-metric-value">${nextFree ? escapeHtml(formatDateShort(nextFree.date)) : '—'}</span>
           <span class="shift-metric-sub">${escapeHtml(daysLeftText)}</span>
         </article>
 
         <article class="card shift-metric-card">
-          <span class="shift-metric-label">Días para descanso</span>
-          <span class="shift-metric-value">${nextFree ? `${nextFree.daysRemaining} día${nextFree.daysRemaining === 1 ? '' : 's'}` : '—'}</span>
-          <span class="shift-metric-sub">Solo disponibilidad laboral</span>
-        </article>
-
-        <article class="card shift-metric-card">
-          <span class="shift-metric-label">Próximo ciclo (Día 1)</span>
-          <span class="shift-metric-value">${summary?.nextCycleDate ? escapeHtml(formatDateShort(summary.nextCycleDate)) : '—'}</span>
-          <span class="shift-metric-sub">${
-            cycle
-              ? `Vigente desde ${escapeHtml(formatDateShort(cycle.start_date))} · ${escapeHtml(
-                  ROTATION_MODES[cycle.rotation_mode || 'none']?.shortLabel || 'Fijo'
-                )}`
-              : ''
-          }</span>
+          <span class="shift-metric-label">Días libres próximos</span>
+          <span class="shift-metric-value">${summary?.upcomingFreeDays?.length || 0}</span>
+          <span class="shift-metric-sub">Solo en meses ya designados</span>
         </article>
       </div>
-
-      ${
-        cycles.length > 0
-          ? `
-            <article class="card">
-              <div class="card-header">
-                <div>
-                  <h2 class="card-title">Tramos programados (vigentes desde fecha en adelante)</h2>
-                  <p class="card-muted">Cada cambio aplica desde su fecha de inicio en adelante sin alterar los días anteriores.</p>
-                </div>
-                <button type="button" class="btn btn-soft btn-sm" id="btn-new-cycle-tramo">+ Nuevo tramo desde fecha</button>
-              </div>
-              <div class="shift-list">
-                ${cycles
-                  .map((c) => {
-                    const summaryLabel = describePatternDays(c.pattern_days || []);
-                    const rotLabel = ROTATION_MODES[c.rotation_mode || 'none']?.shortLabel || 'Fijo';
-                    return `
-                      <div class="shift-row">
-                        <div class="shift-row-main">
-                          <span class="shift-row-date">Desde ${escapeHtml(formatDateLong(c.start_date))}</span>
-                          <span class="shift-row-time">${escapeHtml(summaryLabel)} · ${escapeHtml(rotLabel)}</span>
-                        </div>
-                        <div class="shift-row-actions">
-                          <button type="button" class="btn btn-soft btn-sm" data-edit-cycle-id="${escapeHtml(c.id)}">Editar</button>
-                          ${
-                            cycles.length > 1
-                              ? `<button type="button" class="btn btn-outline btn-sm" data-delete-cycle-id="${escapeHtml(c.id)}">Eliminar</button>`
-                              : ''
-                          }
-                        </div>
-                      </div>
-                    `;
-                  })
-                  .join('')}
-              </div>
-            </article>
-          `
-          : ''
-      }
 
       <div class="grid-2">
         <article class="card">
           <div class="card-header">
-            <h2 class="card-title">Próximos turnos (14 días)</h2>
+            <h2 class="card-title">Próximos turnos asignados</h2>
             <button type="button" class="btn btn-soft btn-sm" id="btn-new-exception-picker">
               + Excepción
             </button>
           </div>
 
-          <div class="shift-list">
-            ${summary.upcomingDays
-              .map((day) => {
-                const timeText = formatTimeRange(
-                  day.effective.startTime,
-                  day.effective.endTime,
-                  day.effective.shiftType
-                );
-                return `
-                  <div class="shift-row" data-shift-date="${escapeHtml(day.date)}">
-                    <div class="shift-row-main">
-                      <span class="shift-row-date">
-                        ${escapeHtml(formatDateShort(day.date))}
-                        ${day.date === todayStr ? ' · Hoy' : ''}
-                      </span>
-                      <span class="shift-row-time">
-                        Ciclo ${day.cycleDay}/8 · ${escapeHtml(timeText)}
-                      </span>
-                    </div>
+          ${
+            summary?.upcomingDays?.length
+              ? `
+                <div class="shift-list">
+                  ${summary.upcomingDays
+                    .map((day) => {
+                      const timeText = formatTimeRange(
+                        day.effective.startTime,
+                        day.effective.endTime,
+                        day.effective.shiftType
+                      );
+                      return `
+                        <div class="shift-row" data-shift-date="${escapeHtml(day.date)}">
+                          <div class="shift-row-main">
+                            <span class="shift-row-date">
+                              ${escapeHtml(formatDateShort(day.date))}
+                              ${day.date === todayStr ? ' · Hoy' : ''}
+                            </span>
+                            <span class="shift-row-time">${escapeHtml(timeText)}</span>
+                          </div>
 
-                    <div class="shift-row-actions">
-                      ${day.hasCorrection ? `<span class="correction-tag">Corregido</span>` : ''}
-                      ${day.hasException ? `<span class="exception-tag">Excepción</span>` : ''}
-                      <span class="shift-badge ${shiftClass(day.effective.shiftType)}">
-                        ${escapeHtml(day.effective.label)}
-                      </span>
-                      <button type="button" class="btn btn-soft btn-sm" data-open-correction="${escapeHtml(day.date)}">
-                        Corregir
-                      </button>
-                      <button type="button" class="btn btn-outline btn-sm" data-open-exception="${escapeHtml(day.date)}">
-                        ${day.hasException ? 'Ver excepción' : '+ Temporal'}
-                      </button>
-                    </div>
-                  </div>
-                `;
-              })
-              .join('')}
-          </div>
+                          <div class="shift-row-actions">
+                            ${day.hasException ? `<span class="exception-tag">Excepción</span>` : ''}
+                            <span class="shift-badge ${shiftClass(day.effective.shiftType)}">
+                              ${escapeHtml(day.effective.label)}
+                            </span>
+                            <button type="button" class="btn btn-soft btn-sm" data-open-correction="${escapeHtml(day.date)}">
+                              Editar
+                            </button>
+                            <button type="button" class="btn btn-outline btn-sm" data-open-exception="${escapeHtml(day.date)}">
+                              ${day.hasException ? 'Ver excepción' : '+ Temporal'}
+                            </button>
+                          </div>
+                        </div>
+                      `;
+                    })
+                    .join('')}
+                </div>
+              `
+              : `<p class="card-muted">No hay turnos asignados en los próximos días. Los meses futuros permanecen en blanco hasta que los designes.</p>`
+          }
         </article>
 
         <article class="card">
@@ -741,21 +733,27 @@ export function renderShiftsView(state, uiState = {}) {
           <p class="card-muted">
             Representan únicamente descanso laboral; no crean visitas automáticamente.
           </p>
-          <div class="shift-list">
-            ${summary.upcomingFreeDays
-              .map(
-                (day) => `
-                  <div class="shift-row">
-                    <div class="shift-row-main">
-                      <span class="shift-row-date">${escapeHtml(formatDateLong(day.date))}</span>
-                      <span class="shift-row-time">Día ${day.cycleDay} de 8${day.hasException ? ' · Excepción' : ''}</span>
-                    </div>
-                    <span class="shift-badge shift-off">${escapeHtml(day.effective.label)}</span>
-                  </div>
-                `
-              )
-              .join('')}
-          </div>
+          ${
+            summary?.upcomingFreeDays?.length
+              ? `
+                <div class="shift-list">
+                  ${summary.upcomingFreeDays
+                    .map(
+                      (day) => `
+                        <div class="shift-row">
+                          <div class="shift-row-main">
+                            <span class="shift-row-date">${escapeHtml(formatDateLong(day.date))}</span>
+                            <span class="shift-row-time">${day.hasException ? 'Excepción' : 'Día libre asignado'}</span>
+                          </div>
+                          <span class="shift-badge shift-off">${escapeHtml(day.effective.label)}</span>
+                        </div>
+                      `
+                    )
+                    .join('')}
+                </div>
+              `
+              : `<p class="card-muted">Sin días libres designados próximamente.</p>`
+          }
         </article>
       </div>
 

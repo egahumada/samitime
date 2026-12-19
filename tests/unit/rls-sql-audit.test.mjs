@@ -186,3 +186,15 @@ test('Migration 019 allows Owner and active Member to manage shared school and s
   assert.match(lower19, /schools_insert_member/);
   assert.equal(/using\s*\(\s*true\s*\)/i.test(sql19), false);
 });
+
+test('Migration 020 supports manual monthly shifts and keeps unassigned future months blank in shared RPCs', () => {
+  const sql20 = fs.readFileSync(path.join(ROOT, 'supabase/020_monthly_manual_shifts.sql'), 'utf8');
+  const lower20 = sql20.toLowerCase();
+
+  assert.match(lower20, /manual mes a mes/);
+  assert.match(lower20, /get_household_shared_calendar_shifts/);
+  assert.match(lower20, /get_household_availability_summary/);
+  assert.match(lower20, /set search_path = public/);
+  assert.match(lower20, /revoke all on function public\.get_household_shared_calendar_shifts\(uuid, date, date\) from anon/);
+  assert.equal(/using\s*\(\s*true\s*\)/i.test(sql20), false);
+});

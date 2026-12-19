@@ -53,10 +53,12 @@ async function main() {
 
     // Owner configures shifts and authorizes availability summary
     await pageOwner.click('.sidebar-rail [data-nav="turnos"]');
-    await pageOwner.waitForSelector('#form-cycle-config');
-    await pageOwner.fill('#cycle-start-date', todayStr);
-    await pageOwner.click('#form-cycle-config button[type="submit"]');
-    await pageOwner.waitForSelector('#btn-edit-cycle');
+    await pageOwner.waitForSelector('#monthly-shift-planner');
+    await pageOwner.click('details.manual-quick-6x2 summary');
+    await pageOwner.selectOption('#quick-start-day', String(Number(todayStr.slice(8, 10))));
+    await pageOwner.click('#btn-apply-quick-6x2');
+    await pageOwner.click('#btn-save-manual-month');
+    await pageOwner.waitForFunction(() => document.getElementById('planner-unsaved-badge') === null);
 
     // Owner creates 2 proposals (one to accept, one to reject)
     await pageOwner.click('.sidebar-rail [data-nav="visitas"]');

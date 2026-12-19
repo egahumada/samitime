@@ -95,34 +95,40 @@ async function main() {
       () => getComputedStyle(document.body).backgroundColor === 'rgb(244, 247, 251)'
     );
 
-    // Configure 6x2 cycle & test Operation A (Scheduled Correction without Exception) + Operation B (Temporary Exception)
+    // Configure monthly manual shifts using quick 6x2 + single-day edit + temporary exception
     await pageOwner.click('.sidebar-rail [data-nav="turnos"]');
-    await pageOwner.waitForSelector('#form-cycle-config');
-    await pageOwner.fill('#cycle-start-date', todayStr);
-    await pageOwner.click('#form-cycle-config button[type="submit"]');
-    await pageOwner.waitForSelector('#btn-edit-cycle');
+    await pageOwner.waitForSelector('#monthly-shift-planner');
+    await pageOwner.click('details.manual-quick-6x2 summary');
+    await pageOwner.selectOption('#quick-start-day', String(Number(todayStr.slice(8, 10))));
+    await pageOwner.selectOption('#quick-shift-type', 'morning');
+    await pageOwner.click('#btn-apply-quick-6x2');
+    // Also paint a night shift on day 1 of month so Mañana, Tarde, Noche & Libre are all visible in month
+    await pageOwner.click('[data-shift-brush="night"]');
+    await pageOwner.click(`[data-manual-day="${todayStr.slice(0, 7)}-01"]`);
+    await pageOwner.click('#btn-save-manual-month');
+    await pageOwner.waitForFunction(() => document.getElementById('planner-unsaved-badge') === null);
 
-    const corrDate = addDays(todayStr, 2); // Base cycle Day 3 = Mañana (6M+2L) -> Correct directly to Tarde
+    const corrDate = addDays(todayStr, 2); // Edit Day+2 directly to Tarde without creating exception
     await pageOwner.click(`[data-open-correction="${corrDate}"]`);
     await pageOwner.waitForSelector('#form-shift-correction');
     await pageOwner.selectOption('#corr-shift-type', 'afternoon');
-    await pageOwner.fill('#corr-notes', 'Horario real corregido');
+    await pageOwner.fill('#corr-notes', 'Horario real del día');
     await pageOwner.click('#form-shift-correction button[type="submit"]');
     await pageOwner.waitForSelector('#exception-modal-backdrop', { state: 'detached' });
     await pageOwner.waitForFunction(
       (d) => {
         const txt = document.querySelector(`[data-shift-date="${d}"]`)?.innerText || '';
-        return txt.includes('Corregido') && txt.includes('Tarde') && !txt.includes('Excepción');
+        return txt.includes('Tarde') && !txt.includes('Excepción');
       },
       corrDate
     );
 
-    // Verify Day 7 & 8 remain Libre (6x2 sequence preserved after scheduled correction)
+    // Verify Day 7 & 8 remain Libre (6x2 sequence preserved)
     const freeDayStr = addDays(todayStr, 6);
     const freeRowText = await pageOwner.textContent(`[data-shift-date="${freeDayStr}"]`);
     assert.match(freeRowText, /Libre/);
 
-    // Verify rotating block (Day 9 = Cycle 2 -> rotates Mañana -> Tarde) & forward-only new tranche
+    // Verify rotating block (Day 9 = Cycle 2 -> rotates Mañana -> Tarde)
     const cycle2Day1 = addDays(todayStr, 8);
     const rotRowText = await pageOwner.textContent(`[data-shift-date="${cycle2Day1}"]`);
     assert.match(rotRowText, /Tarde/);
@@ -292,14 +298,14 @@ async function main() {
     );
     assert.equal(androidOverflow, false, 'Android member view must have no horizontal overflow');
 
-    // Owner updates cycle from a new future date (today+10 -> Noche), Member clicks Sincronizar and gets exact update
+    // Owner updates a future date in the monthly planner (today+10 -> Noche), Member clicks Sincronizar and gets exact update
     const futureTramoDate = addDays(todayStr, 10);
     await pageOwner.click('.sidebar-rail [data-nav="turnos"]');
-    await pageOwner.click('#btn-new-cycle-tramo');
-    await pageOwner.fill('#cycle-start-date', futureTramoDate);
-    await pageOwner.selectOption('#cycle-first-preset', 'night');
-    await pageOwner.click('#form-cycle-config button[type="submit"]');
-    await pageOwner.waitForSelector('#btn-edit-cycle');
+    await pageOwner.waitForSelector('#monthly-shift-planner');
+    await pageOwner.click('[data-shift-brush="night"]');
+    await pageOwner.click(`[data-manual-day="${futureTramoDate}"]`);
+    await pageOwner.click('#btn-save-manual-month');
+    await pageOwner.waitForFunction(() => document.getElementById('planner-unsaved-badge') === null);
 
     await pageMember.click('#btn-cal-today');
     await pageMember.waitForSelector('#btn-cal-refresh');

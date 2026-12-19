@@ -41,13 +41,34 @@ async function runStage3DesktopAndAndroid(appUrl, mock) {
     await page.click('#form-login button[type="submit"]');
     await page.waitForSelector('[data-view="inicio"]');
 
-    // Configure 6x2 cycle first in Mis turnos (6 Mañanas + customize Day 5 as Noche)
+    // Assign shifts month-by-month in Mis turnos (6 Mañanas + Noche on Day+4 + Libre on Day+6)
     await page.click('.sidebar-rail [data-nav="turnos"]');
-    await page.waitForSelector('#form-cycle-config');
-    await page.fill('#cycle-start-date', todayStr);
-    await page.selectOption('#day-type-4', 'night');
-    await page.click('#form-cycle-config button[type="submit"]');
-    await page.waitForSelector('#btn-edit-cycle');
+    await page.waitForSelector('#monthly-shift-planner');
+    await page.click('details.manual-quick-6x2 summary');
+    await page.selectOption('#quick-start-day', String(Number(todayStr.slice(8, 10))));
+    await page.selectOption('#quick-shift-type', 'morning');
+    await page.click('#btn-apply-quick-6x2');
+    await page.click('[data-shift-brush="night"]');
+    if (nightDate.slice(0, 7) === todayStr.slice(0, 7)) {
+      await page.click(`[data-manual-day="${nightDate}"]`);
+    }
+    await page.click('#btn-save-manual-month');
+    await page.waitForFunction(() => document.getElementById('planner-unsaved-badge') === null);
+    if (nightDate.slice(0, 7) !== todayStr.slice(0, 7) || freeDate.slice(0, 7) !== todayStr.slice(0, 7)) {
+      await page.click('#btn-shift-month-next');
+      if (nightDate.slice(0, 7) !== todayStr.slice(0, 7)) {
+        await page.click('[data-shift-brush="night"]');
+        await page.click(`[data-manual-day="${nightDate}"]`);
+      }
+      if (freeDate.slice(0, 7) !== todayStr.slice(0, 7)) {
+        await page.click('[data-shift-brush="off"]');
+        await page.click(`[data-manual-day="${freeDate}"]`);
+      }
+      await page.click('[data-shift-brush="morning"]');
+      await page.click(`[data-manual-day="${addDays(freeDate, 2)}"]`);
+      await page.click('#btn-save-manual-month');
+      await page.waitForFunction(() => document.getElementById('planner-unsaved-badge') === null);
+    }
 
     // Navigate to Calendario
     await page.click('.sidebar-rail [data-nav="calendario"]');

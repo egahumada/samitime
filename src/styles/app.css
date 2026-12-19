@@ -128,12 +128,12 @@ html[data-theme="dark"] .app-shell {
   width: 40px;
   height: 40px;
   border-radius: 13px;
-  background: linear-gradient(135deg, #0B1528 0%, #2563EB 100%);
+  background: var(--nav-active-gradient);
   color: var(--brand-white);
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.28);
+  box-shadow: var(--glow-primary);
 }
 
 .brand-title-wrap {
@@ -204,10 +204,28 @@ html[data-theme="dark"] .app-shell {
   border-color: transparent;
 }
 
+@keyframes miluViewIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes miluModalPop {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 /* Main Content */
 .content-area {
   width: 100%;
-  max-width: 1040px;
+  max-width: 1060px;
   margin: 0 auto;
   padding: 20px 16px 24px;
   display: flex;
@@ -219,6 +237,7 @@ html[data-theme="dark"] .app-shell {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  animation: miluViewIn 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .page-header-row {
@@ -255,20 +274,21 @@ html[data-theme="dark"] .app-shell {
   width: fit-content;
   padding: 5px 12px;
   border-radius: var(--radius-pill);
-  background-color: var(--bg-soft-tint);
-  color: var(--text-primary);
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.12) 0%, rgba(99, 102, 241, 0.12) 100%);
+  color: var(--accent-primary);
   border: 1px solid var(--border-soft-green);
-  font-size: 0.78rem;
-  font-weight: 700;
-  letter-spacing: 0.02em;
+  font-size: 0.76rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
 .page-title {
   margin: 0;
-  font-size: clamp(1.45rem, 3vw, 1.9rem);
+  font-size: clamp(1.5rem, 3vw, 1.98rem);
   font-weight: 800;
-  letter-spacing: -0.02em;
-  line-height: 1.2;
+  letter-spacing: -0.025em;
+  line-height: 1.18;
 }
 
 .page-lead {
@@ -284,11 +304,11 @@ html[data-theme="dark"] .app-shell {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-card);
   padding: 20px;
-  box-shadow: var(--shadow-card);
+  box-shadow: var(--shadow-card), var(--card-inset-highlight);
   display: flex;
   flex-direction: column;
   gap: 14px;
-  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease, border-color 0.2s ease;
 }
 
 .card-soft {
@@ -296,15 +316,29 @@ html[data-theme="dark"] .app-shell {
 }
 
 .card-hero {
-  background: linear-gradient(135deg, #0B1528 0%, #173063 58%, #2563EB 100%);
+  position: relative;
+  overflow: hidden;
+  background: var(--hero-gradient);
   color: var(--brand-white);
-  border-color: transparent;
-  box-shadow: 0 16px 36px rgba(11, 21, 40, 0.22);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 18px 40px rgba(11, 21, 40, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+.card-hero::after {
+  content: '';
+  position: absolute;
+  top: -45%;
+  right: -12%;
+  width: 260px;
+  height: 260px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.16) 0%, transparent 70%);
+  pointer-events: none;
 }
 
 html[data-theme="dark"] .card-hero {
-  background: linear-gradient(135deg, #0E1B36 0%, #1A366E 62%, #2563EB 100%);
-  border: 1px solid var(--border-soft-green);
+  background: var(--hero-gradient);
+  border: 1px solid rgba(99, 102, 241, 0.38);
 }
 
 .card-hero .card-muted {
@@ -419,14 +453,15 @@ html[data-theme="dark"] .card-hero {
 }
 
 .btn-primary {
-  background: linear-gradient(135deg, var(--accent-primary) 0%, #1D4ED8 100%);
+  background: var(--nav-active-gradient);
   color: var(--text-on-deep);
-  box-shadow: 0 8px 20px rgba(37, 99, 235, 0.28);
+  box-shadow: var(--glow-primary);
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: linear-gradient(135deg, var(--accent-primary-hover) 0%, #1E40AF 100%);
+  background: linear-gradient(135deg, var(--accent-primary-hover) 0%, #4338CA 100%);
   transform: translateY(-1px);
+  box-shadow: 0 10px 26px rgba(37, 99, 235, 0.36);
 }
 
 .btn-coral {
@@ -752,9 +787,9 @@ html[data-theme="dark"] .card-hero {
 }
 
 .nav-item.active {
-  background: linear-gradient(135deg, var(--accent-primary) 0%, #1D4ED8 100%);
+  background: var(--nav-active-gradient);
   color: #FFFFFF;
-  box-shadow: 0 6px 14px rgba(37, 99, 235, 0.26);
+  box-shadow: var(--glow-primary);
 }
 
 /* Settings & Lists */
@@ -939,9 +974,9 @@ html[data-theme="dark"] .card-hero {
   }
 
   .sidebar-link.active {
-    background: linear-gradient(135deg, var(--accent-primary) 0%, #1D4ED8 100%);
+    background: var(--nav-active-gradient);
     color: var(--text-on-deep);
-    box-shadow: 0 8px 18px rgba(37, 99, 235, 0.24);
+    box-shadow: var(--glow-primary);
   }
 
   .sidebar-footer {
@@ -1864,7 +1899,8 @@ html[data-theme="dark"] .sami-stage-shadow {
   position: fixed;
   inset: 0;
   z-index: 50;
-  background: rgba(18, 27, 23, 0.56);
+  background: rgba(8, 15, 30, 0.62);
+  backdrop-filter: blur(6px);
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -1886,10 +1922,11 @@ html[data-theme="dark"] .sami-stage-shadow {
   border: 1px solid var(--border-subtle);
   border-radius: 24px;
   padding: 22px 20px;
-  box-shadow: var(--shadow-elevated);
+  box-shadow: var(--shadow-elevated), var(--card-inset-highlight);
   display: flex;
   flex-direction: column;
   gap: 14px;
+  animation: miluModalPop 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 /* Calendario General — Etapa 3 */
@@ -1916,8 +1953,9 @@ html[data-theme="dark"] .sami-stage-shadow {
 }
 
 .cal-mode-tab.active {
-  background-color: var(--accent-primary);
+  background: var(--nav-active-gradient);
   color: var(--text-on-deep);
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.24);
 }
 
 .cal-filter-row {
@@ -1942,9 +1980,10 @@ html[data-theme="dark"] .sami-stage-shadow {
 }
 
 .cal-filter-chip.active {
-  background-color: var(--accent-primary);
+  background: var(--nav-active-gradient);
   color: var(--text-on-deep);
   border-color: transparent;
+  box-shadow: 0 4px 10px rgba(37, 99, 235, 0.22);
 }
 
 /* Event color classes (Stage 3 visual coding) */
@@ -2061,6 +2100,100 @@ html[data-theme="dark"] .sami-stage-shadow {
   background-color: var(--shift-off-bg);
   color: var(--shift-off-text);
   border-color: var(--shift-off-border);
+}
+
+.cal-shift-empty {
+  opacity: 0.48;
+  font-weight: 600;
+}
+
+/* Clear Visit Highlights & Pills on Calendar Cells */
+.cal-cell.has-visit-confirmed {
+  border-color: var(--ev-visit-confirmed-border);
+  box-shadow: inset 0 0 0 1.5px var(--ev-visit-confirmed-border), 0 4px 12px rgba(37, 99, 235, 0.16);
+}
+
+.cal-cell.has-visit-proposed {
+  border-color: var(--ev-visit-proposed-border);
+  box-shadow: inset 0 0 0 1.5px var(--ev-visit-proposed-border), 0 4px 10px rgba(255, 94, 58, 0.14);
+}
+
+.cal-cell.is-selected.has-visit-confirmed,
+.cal-cell.is-selected.has-visit-proposed,
+.cal-cell.is-selected {
+  border-color: var(--brand-deep);
+  box-shadow: 0 0 0 2.5px var(--accent-primary);
+}
+
+.cal-visit-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  padding: 2px 6px;
+  border-radius: 999px;
+  font-size: 0.64rem;
+  font-weight: 800;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border: 1px solid transparent;
+  letter-spacing: 0.01em;
+}
+
+.cal-visit-pill.event-visit-confirmed {
+  background-color: var(--ev-visit-confirmed-bg);
+  color: var(--ev-visit-confirmed-text);
+  border-color: var(--ev-visit-confirmed-border);
+}
+
+.cal-visit-pill.event-visit-proposed {
+  background-color: var(--ev-visit-proposed-bg);
+  color: var(--ev-visit-proposed-text);
+  border-color: var(--ev-visit-proposed-border);
+}
+
+.cal-cell-activities {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  max-width: 100%;
+}
+
+.cal-act-chip {
+  display: inline-block;
+  max-width: 100%;
+  padding: 1px 5px;
+  border-radius: 999px;
+  font-size: 0.58rem;
+  font-weight: 800;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border: 1px solid transparent;
+}
+
+@media (min-width: 640px) {
+  .cal-visit-pill {
+    padding: 3px 8px;
+    font-size: 0.7rem;
+  }
+
+  .cal-act-chip {
+    padding: 2px 6px;
+    font-size: 0.64rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-header,
+  .modal-card {
+    animation: none !important;
+  }
 }
 
 .cal-cell-dots {
@@ -2471,4 +2604,130 @@ html[data-theme="dark"] .sami-stage-shadow {
   .topbar-user-name {
     max-width: 64px;
   }
+}
+
+/* Monthly Manual Shift Planner */
+.planner-step-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface-alt);
+  border: 1px solid var(--border-subtle);
+}
+
+.planner-step-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.shift-palette {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.palette-chip {
+  min-height: 44px;
+  padding: 8px 13px;
+  border-radius: var(--radius-pill);
+  border: 1.5px solid var(--border-subtle);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.88rem;
+  font-weight: 800;
+  transition: transform 0.12s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+
+.palette-chip small {
+  font-size: 0.72rem;
+  font-weight: 700;
+  opacity: 0.82;
+}
+
+.palette-chip:hover {
+  transform: translateY(-1px);
+}
+
+.palette-chip.is-active {
+  box-shadow: 0 0 0 3px var(--accent-primary);
+  border-color: var(--accent-primary);
+}
+
+.planner-subpanel {
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+}
+
+.manual-month-grid .cal-cell.is-placeholder {
+  pointer-events: none;
+  opacity: 0.28;
+  border-style: dashed;
+}
+
+.manual-day-btn {
+  cursor: pointer;
+}
+
+.manual-day-btn.is-blank {
+  background-color: var(--bg-surface);
+  border-style: dashed;
+  color: var(--text-muted);
+}
+
+.manual-day-time {
+  font-size: 0.62rem;
+  font-weight: 700;
+  opacity: 0.82;
+  display: none;
+}
+
+@media (min-width: 640px) {
+  .manual-day-time {
+    display: block;
+  }
+}
+
+.manual-quick-6x2 {
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-alt);
+  padding: 12px 14px;
+}
+
+.manual-quick-6x2 summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.94rem;
+}
+
+.manual-quick-6x2 summary::-webkit-details-marker {
+  display: none;
+}
+
+.manual-quick-6x2 summary::after {
+  content: '▾';
+  font-size: 1rem;
+  opacity: 0.7;
+}
+
+.manual-quick-6x2[open] summary::after {
+  content: '▴';
+}
+
+.manual-quick-body {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
 }

@@ -57,8 +57,8 @@ function renderLegend(isOpen, hasFullShifts = true, hasAvailabilityOnly = false)
                   `
                   : ''
               }
-              <span class="ev-pill event-visit-proposed">${iconSvg('visits', 14)} Visita propuesta</span>
-              <span class="ev-pill event-visit-confirmed">${iconSvg('check', 14)} Visita confirmada</span>
+              <span class="ev-pill event-visit-proposed">⏳ Visita propuesta</span>
+              <span class="ev-pill event-visit-confirmed">✓ Visita confirmada</span>
               <span class="ev-pill event-school">${iconSvg('school', 14)} Colegio</span>
               <span class="ev-pill event-training">${iconSvg('soccer', 14)} Entrenamiento</span>
               <span class="ev-pill event-match">${iconSvg('trophy', 14)} Partido</span>
@@ -114,7 +114,7 @@ function renderSelectedDayStructuredSummary(events) {
           ${
             shiftEv
               ? `${escapeHtml(shiftEv.title)}${shiftEv.hasException ? ' · Excepción temporal' : shiftEv.hasCorrection ? ' · Programado corregido' : ''}`
-              : 'Sin turno configurado'
+              : 'Sin turno asignado (en blanco)'
           }
         </span>
       </div>
@@ -185,10 +185,16 @@ function renderEventDetailModal(event, selectedDate, isOwner = true) {
           <span class="info-key">Hora de término</span>
           <span class="info-val">${escapeHtml(event.endTime || '—')}${event.crossesMidnight ? ' (al día siguiente)' : ''}</span>
         </div>
-        <div class="info-row">
-          <span class="info-key">Ciclo 6×2</span>
-          <span class="info-val">Día ${m.cycleDay} de 8</span>
-        </div>
+        ${
+          m.cycleDay != null
+            ? `
+              <div class="info-row">
+                <span class="info-key">Ciclo 6×2</span>
+                <span class="info-val">Día ${m.cycleDay} de 8</span>
+              </div>
+            `
+            : ''
+        }
         ${
           event.hasException
             ? `
@@ -212,10 +218,16 @@ function renderEventDetailModal(event, selectedDate, isOwner = true) {
           <span class="info-key">Estado</span>
           <span class="info-val">Día libre (disponibilidad laboral; no crea visita)</span>
         </div>
-        <div class="info-row">
-          <span class="info-key">Ciclo 6×2</span>
-          <span class="info-val">Día ${m.cycleDay} de 8</span>
-        </div>
+        ${
+          m.cycleDay != null
+            ? `
+              <div class="info-row">
+                <span class="info-key">Ciclo 6×2</span>
+                <span class="info-val">Día ${m.cycleDay} de 8</span>
+              </div>
+            `
+            : ''
+        }
         <div class="info-row">
           <span class="info-key">Próximo turno programado</span>
           <span class="info-val">${
@@ -237,7 +249,7 @@ function renderEventDetailModal(event, selectedDate, isOwner = true) {
       ? `
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;">
         <button type="button" class="btn btn-primary" data-open-correction="${escapeHtml(selectedDate)}">
-          Corregir turno programado
+          Asignar / editar turno
         </button>
         <button type="button" class="btn btn-soft" data-open-exception="${escapeHtml(selectedDate)}">
           ${event.hasException ? 'Editar o quitar excepción' : 'Excepción temporal'}
@@ -392,6 +404,32 @@ function renderEventDetailModal(event, selectedDate, isOwner = true) {
   `;
 }
 
+function formatCalendarVisitBadgeText(visitEv, count = 1) {
+  if (!visitEv) return '';
+  const isConfirmed = Boolean(visitEv.meta?.isConfirmed);
+  const rawShort = String(visitEv.shortLabel || 'Visita');
+  let baseLabel = rawShort;
+  if (!isConfirmed) {
+    baseLabel =
+      visitEv.meta?.status === 'change_requested'
+        ? 'Cambio'
+        : rawShort === 'Propuesta pendiente'
+        ? 'Propuesta'
+        : rawShort;
+  }
+  const prefix = isConfirmed ? '✓ ' : '⏳ ';
+  const suffix = count > 1 ? ` (${count})` : '';
+  return `${prefix}${baseLabel}${suffix}`;
+}
+
+function formatActivityShortTag(ev) {
+  if (!ev) return '';
+  if (ev.meta?.activityType === 'match') return 'Partido';
+  if (ev.meta?.activityType === 'training') return 'Fútbol';
+  if (ev.filterCategory === 'school') return 'Colegio';
+  return ev.shortLabel || 'Evento';
+}
+
 function renderMonthView(year, month, selectedDate, todayStr, sources) {
   const cells = getMonthCalendarData(year, month, sources);
 
@@ -404,18 +442,28 @@ function renderMonthView(year, month, selectedDate, todayStr, sources) {
       ${cells
         .map((cell) => {
           const shiftEv = cell.events.find((e) => e.source === 'shifts' || e.source === 'availability') || null;
-          const primaryEv = shiftEv || cell.events[0] || null;
+          const visitEvs = cell.events.filter((e) => e.source === 'visits');
+          const confirmedVisit = visitEvs.find((v) => v.meta?.isConfirmed) || null;
+          const primaryVisit = confirmedVisit || visitEvs[0] || null;
+          const activityEvs = cell.events.filter((e) => e !== shiftEv && e.source !== 'visits');
+
+          const primaryEv = shiftEv || primaryVisit || activityEvs[0] || null;
           const cellClass = primaryEv ? primaryEv.colorClass : '';
+          const visitCellClass = confirmedVisit
+            ? 'has-visit-confirmed'
+            : primaryVisit
+            ? 'has-visit-proposed'
+            : '';
           const hasCorrection = Boolean(shiftEv?.hasCorrection);
           const hasException = Boolean(shiftEv?.hasException);
           const isToday = cell.date === todayStr;
           const isSelected = cell.date === selectedDate;
-          const extraEvents = cell.events.filter((e) => e !== primaryEv);
+          const shownActivities = shiftEv || primaryVisit ? activityEvs : activityEvs.slice(1);
 
           return `
             <button
               type="button"
-              class="cal-cell ${cellClass} ${cell.inMonth ? '' : 'outside-month'} ${isToday ? 'is-today' : ''} ${isSelected ? 'is-selected' : ''}"
+              class="cal-cell ${cellClass} ${visitCellClass} ${cell.inMonth ? '' : 'outside-month'} ${isToday ? 'is-today' : ''} ${isSelected ? 'is-selected' : ''}"
               data-cal-date="${escapeHtml(cell.date)}"
               aria-label="${escapeHtml(
                 `${cell.date}: ${cell.events.map((e) => e.title).join(', ') || 'Sin eventos'}`
@@ -424,16 +472,39 @@ function renderMonthView(year, month, selectedDate, todayStr, sources) {
               ${hasCorrection && !hasException ? `<span class="cal-correction-dot" title="Turno programado corregido"></span>` : ''}
               ${hasException ? `<span class="cal-exception-dot" title="Turno con excepción temporal"></span>` : ''}
               <span class="cal-day-num">${cell.dayNumber}</span>
-              <span class="cal-shift-short">
-                ${primaryEv ? escapeHtml(primaryEv.shortLabel) : '—'}
-              </span>
-              <span class="cal-cell-dots">
-                ${extraEvents
-                  .slice(0, 3)
-                  .map((ev) => `<span class="cal-mini-dot ${ev.colorClass}" title="${escapeHtml(ev.title)}"></span>`)
-                  .join('')}
-                ${extraEvents.length > 0 ? `<span class="cal-multi-count">+${extraEvents.length}</span>` : ''}
-              </span>
+              ${
+                shiftEv
+                  ? `<span class="cal-shift-short">${escapeHtml(shiftEv.shortLabel)}</span>`
+                  : !primaryVisit && activityEvs[0]
+                  ? `<span class="cal-shift-short">${escapeHtml(formatActivityShortTag(activityEvs[0]))}</span>`
+                  : !primaryVisit
+                  ? `<span class="cal-shift-short cal-shift-empty">—</span>`
+                  : ''
+              }
+              ${
+                primaryVisit
+                  ? `
+                    <span class="cal-visit-pill ${primaryVisit.colorClass}" title="${escapeHtml(primaryVisit.title)}">
+                      ${escapeHtml(formatCalendarVisitBadgeText(primaryVisit, visitEvs.length))}
+                    </span>
+                  `
+                  : ''
+              }
+              ${
+                shownActivities.length > 0
+                  ? `
+                    <span class="cal-cell-activities" aria-label="${escapeHtml(shownActivities.map((a) => a.title).join(', '))}">
+                      ${shownActivities
+                        .slice(0, 2)
+                        .map(
+                          (ev) =>
+                            `<span class="cal-act-chip ${ev.colorClass}" title="${escapeHtml(ev.title)}">${escapeHtml(formatActivityShortTag(ev))}</span>`
+                        )
+                        .join('')}
+                    </span>
+                  `
+                  : ''
+              }
             </button>
           `;
         })
@@ -478,7 +549,7 @@ function renderWeekView(selectedDate, todayStr, sources) {
   `;
 }
 
-function renderDayView(selectedDate, todayStr, sources) {
+function renderDayView(selectedDate, todayStr, sources, isOwner = true) {
   const { byDate } = getCalendarEventsForDates([selectedDate], sources);
   const events = byDate.get(selectedDate) || [];
   const laboral = events.filter((e) => e.group === 'laboral');
@@ -492,10 +563,10 @@ function renderDayView(selectedDate, todayStr, sources) {
           <h3 class="card-title" style="margin-top:4px;">${escapeHtml(formatDateLong(selectedDate))}</h3>
         </div>
         ${
-          sources.cycle
+          isOwner
             ? `
               <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                <button type="button" class="btn btn-soft btn-sm" data-open-correction="${escapeHtml(selectedDate)}">Corregir turno</button>
+                <button type="button" class="btn btn-soft btn-sm" data-open-correction="${escapeHtml(selectedDate)}">Asignar / editar turno</button>
                 <button type="button" class="btn btn-outline btn-sm" data-open-exception="${escapeHtml(selectedDate)}">Excepción</button>
               </div>
             `
@@ -516,7 +587,7 @@ function renderDayView(selectedDate, todayStr, sources) {
             ${
               laboral.length > 0
                 ? `
-                  <p class="daily-group-label">${sources.cycle ? 'Laboral (Mis turnos 6×2)' : 'Turno autorizado del propietario'}</p>
+                  <p class="daily-group-label">${isOwner ? 'Laboral (Mis turnos)' : 'Turno autorizado del propietario'}</p>
                   <div class="shift-list">${laboral.map(renderEventCardButton).join('')}</div>
                 `
                 : ''
@@ -649,7 +720,7 @@ export function renderCalendarView(state, calendarUi = {}, exceptionUi = {}, exp
         <p class="page-lead">
           ${
             isOwner
-              ? 'Visualiza y gestiona tus turnos 6×2, correcciones programadas, excepciones, visitas y actividades escolares o de fútbol.'
+              ? 'Visualiza y gestiona tus turnos mes a mes, excepciones, visitas y actividades escolares o de fútbol.'
               : 'Calendario compartido autorizado (solo lectura): visualiza turnos de mañana, tarde, noche, días libres, visitas y actividades de Samuel.'
           }
         </p>
@@ -676,16 +747,16 @@ export function renderCalendarView(state, calendarUi = {}, exceptionUi = {}, exp
       </div>
 
       ${
-        !cycle && isOwner
+        !cycle && corrections.length === 0 && isOwner
           ? `
             <article class="card card-soft">
               <div class="card-header">
                 <div>
-                  <h2 class="card-title">Turnos 6×2 aún sin configurar</h2>
-                  <p class="card-muted">Configura tu ciclo en Mis turnos para ver tus jornadas y descansos automáticamente aquí.</p>
+                  <h2 class="card-title">Turnos aún sin asignar</h2>
+                  <p class="card-muted">Ingresa tus turnos mes a mes en Mis turnos para verlos aquí. Los meses posteriores permanecen en blanco hasta que los designes.</p>
                 </div>
                 <button type="button" class="btn btn-primary btn-sm" data-nav="turnos">
-                  Configurar Mis turnos
+                  Ir a Mis turnos
                 </button>
               </div>
             </article>
@@ -738,7 +809,7 @@ export function renderCalendarView(state, calendarUi = {}, exceptionUi = {}, exp
             ? renderMonthView(year, month, selectedDate, todayStr, sources)
             : viewMode === 'week'
             ? renderWeekView(selectedDate, todayStr, sources)
-            : renderDayView(selectedDate, todayStr, sources)
+            : renderDayView(selectedDate, todayStr, sources, isOwner)
         }
       </article>
 
@@ -753,14 +824,12 @@ export function renderCalendarView(state, calendarUi = {}, exceptionUi = {}, exp
                 </div>
                 <div style="display:flex;gap:8px;flex-wrap:wrap;">
                   ${
-                    cycle && isOwner
+                    isOwner
                       ? `
-                        <button type="button" class="btn btn-soft btn-sm" data-open-correction="${escapeHtml(selectedDate)}">Corregir turno</button>
+                        <button type="button" class="btn btn-soft btn-sm" data-open-correction="${escapeHtml(selectedDate)}">Asignar / editar turno</button>
                         <button type="button" class="btn btn-outline btn-sm" data-open-exception="${escapeHtml(selectedDate)}">Excepción</button>
                       `
-                      : !isOwner
-                      ? `<span class="status-pill status-success">Solo lectura</span>`
-                      : ''
+                      : `<span class="status-pill status-success">Solo lectura</span>`
                   }
                 </div>
               </div>

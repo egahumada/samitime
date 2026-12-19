@@ -40,12 +40,14 @@ async function runStage6E2E(appUrl, mock) {
     await pagePapa.click('#form-login button[type="submit"]');
     await pagePapa.waitForSelector('[data-view="inicio"]');
 
-    // Configure private 6x2 cycle + share availability only
+    // Configure private shifts + share availability only
     await pagePapa.click('.sidebar-rail [data-nav="turnos"]');
-    await pagePapa.waitForSelector('#form-cycle-config');
-    await pagePapa.fill('#cycle-start-date', todayStr);
-    await pagePapa.click('#form-cycle-config button[type="submit"]');
-    await pagePapa.waitForSelector('#btn-edit-cycle');
+    await pagePapa.waitForSelector('#monthly-shift-planner');
+    await pagePapa.click('details.manual-quick-6x2 summary');
+    await pagePapa.selectOption('#quick-start-day', String(Number(todayStr.slice(8, 10))));
+    await pagePapa.click('#btn-apply-quick-6x2');
+    await pagePapa.click('#btn-save-manual-month');
+    await pagePapa.waitForFunction(() => document.getElementById('planner-unsaved-badge') === null);
 
     // Create a visit proposal
     await pagePapa.click('.sidebar-rail [data-nav="visitas"]');

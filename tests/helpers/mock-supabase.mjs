@@ -544,24 +544,31 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
           return;
         }
         if (req.method === 'POST') {
-          const body = await readBody(req);
-          const ownsCycle = db.shift_cycles.some((c) => c.id === body.cycle_id && c.user_id === uid);
-          if (body.user_id !== uid || !ownsCycle || !canManagePersonalShifts(uid)) {
-            sendJson(res, 403, { message: 'new row violates row-level security policy for table "shift_corrections"' });
-            return;
+          const rawBody = await readBody(req);
+          const items = Array.isArray(rawBody) ? rawBody : [rawBody];
+          const saved = [];
+          for (const body of items) {
+            const ownsCycle = db.shift_cycles.some((c) => c.id === body.cycle_id && c.user_id === uid);
+            if (body.user_id !== uid || !ownsCycle || !canManagePersonalShifts(uid)) {
+              sendJson(res, 403, { message: 'new row violates row-level security policy for table "shift_corrections"' });
+              return;
+            }
           }
-          const idx = db.shift_corrections.findIndex(
-            (c) => c.user_id === uid && c.correction_date === body.correction_date
-          );
-          const row = {
-            id: idx >= 0 ? db.shift_corrections[idx].id : crypto.randomUUID(),
-            created_at: idx >= 0 ? db.shift_corrections[idx].created_at : new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-            ...body,
-          };
-          if (idx >= 0) db.shift_corrections[idx] = row;
-          else db.shift_corrections.push(row);
-          sendJson(res, 200, [row]);
+          for (const body of items) {
+            const idx = db.shift_corrections.findIndex(
+              (c) => c.user_id === uid && c.correction_date === body.correction_date
+            );
+            const row = {
+              id: idx >= 0 ? db.shift_corrections[idx].id : crypto.randomUUID(),
+              created_at: idx >= 0 ? db.shift_corrections[idx].created_at : new Date().toISOString(),
+              updated_at: new Date().toISOString(),
+              ...body,
+            };
+            if (idx >= 0) db.shift_corrections[idx] = row;
+            else db.shift_corrections.push(row);
+            saved.push(row);
+          }
+          sendJson(res, 200, saved);
           return;
         }
         if (req.method === 'DELETE') {
@@ -569,10 +576,22 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
             sendJson(res, 403, { message: 'Solo el propietario puede eliminar correcciones.' });
             return;
           }
-          const eqDate = url.searchParams.get('correction_date')?.replace(/^eq\./, '');
-          db.shift_corrections = db.shift_corrections.filter(
-            (c) => !(c.user_id === uid && (!eqDate || c.correction_date === eqDate))
-          );
+          const dateFilters = url.searchParams.getAll('correction_date');
+          db.shift_corrections = db.shift_corrections.filter((c) => {
+            if (c.user_id !== uid) return true;
+            if (!dateFilters.length) return false;
+            const matchesAll = dateFilters.every((f) => {
+              if (f.startsWith('eq.')) return c.correction_date === f.slice(3);
+              if (f.startsWith('gte.')) return c.correction_date >= f.slice(4);
+              if (f.startsWith('lte.')) return c.correction_date <= f.slice(4);
+              if (f.startsWith('in.(') && f.endsWith(')')) {
+                const list = f.slice(4, -1).split(',').map((s) => s.trim());
+                return list.includes(c.correction_date);
+              }
+              return true;
+            });
+            return !matchesAll;
+          });
           sendJson(res, 204, {});
           return;
         }
@@ -1181,8 +1200,23 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
         const out = [];
         const startMs = Date.parse(`${body.p_start_date}T00:00:00Z`);
         const endMs = Date.parse(`${body.p_end_date}T00:00:00Z`);
+        const manualCycle = ownerCycles.find((c) => c.rotation_mode === 'manual' || c.name === 'Manual mes a mes') || null;
         for (let cur = startMs; cur <= endMs && out.length < 100; cur += 86400000) {
           const dStr = new Date(cur).toISOString().slice(0, 10);
+          if (manualCycle) {
+            if (manualCycle.shift_sharing_mode !== 'availability_only') continue;
+            const corr = db.shift_corrections.find((c) => c.user_id === hh.owner_id && c.correction_date === dStr);
+            const ex = db.shift_exceptions.find((e) => e.user_id === hh.owner_id && e.exception_date === dStr);
+            if (!corr && !ex) continue;
+            const rawSt = ex
+              ? ex.kind === 'holiday'
+                ? 'holiday'
+                : ex.shift_type
+              : corr.shift_type;
+            const isAvail = rawSt === 'off' || rawSt === 'holiday';
+            out.push({ availability_date: dStr, availability_status: isAvail ? 'available' : 'unavailable' });
+            continue;
+          }
           let cycle = null;
           for (const c of ownerCycles) {
             if (c.start_date <= dStr) cycle = c;
@@ -1237,8 +1271,76 @@ export function createMockSupabaseServer({ port = 0 } = {}) {
         const out = [];
         const startMs = Date.parse(`${body.p_start_date}T00:00:00Z`);
         const endMs = Date.parse(`${body.p_end_date}T00:00:00Z`);
+        const manualCycle = ownerCycles.find((c) => c.rotation_mode === 'manual' || c.name === 'Manual mes a mes') || null;
         for (let cur = startMs; cur <= endMs && out.length < 100; cur += 86400000) {
           const dStr = new Date(cur).toISOString().slice(0, 10);
+          if (manualCycle) {
+            const mode = manualCycle.shift_sharing_mode || 'full_calendar';
+            if (mode === 'none') continue;
+            const corr = db.shift_corrections.find((c) => c.user_id === hh.owner_id && c.correction_date === dStr);
+            const ex = db.shift_exceptions.find((e) => e.user_id === hh.owner_id && e.exception_date === dStr);
+            if (!corr && !ex) continue;
+            let st = corr ? corr.shift_type : 'off';
+            let lbl = corr ? (st === 'custom' ? corr.custom_label || 'Turno especial' : labels[st] || 'Turno') : 'Libre';
+            let startT = corr && st !== 'off' && st !== 'holiday' ? corr.start_time || '' : '';
+            let endT = corr && st !== 'off' && st !== 'holiday' ? corr.end_time || '' : '';
+            let notes = corr ? corr.notes || '' : '';
+            let hasEx = false;
+            let exKind = null;
+            if (ex) {
+              hasEx = true;
+              exKind = ex.kind;
+              st = ex.kind === 'holiday' ? 'holiday' : ex.shift_type;
+              lbl =
+                ex.kind === 'vacation'
+                  ? 'Vacaciones'
+                  : ex.kind === 'permit'
+                  ? 'Permiso'
+                  : ex.kind === 'holiday' || st === 'holiday'
+                  ? 'Feriado'
+                  : st === 'custom'
+                  ? ex.custom_label || 'Turno especial'
+                  : labels[st] || 'Libre';
+              startT = st === 'off' || st === 'holiday' ? '' : ex.start_time || '';
+              endT = st === 'off' || st === 'holiday' ? '' : ex.end_time || '';
+              notes = ex.notes || notes;
+            }
+            const isWork = st !== 'off' && st !== 'holiday';
+            if (mode === 'availability_only') {
+              out.push({
+                shift_date: dStr,
+                cycle_day: null,
+                cycle_number: null,
+                is_work_day: isWork,
+                shift_type: isWork ? 'unavailable' : 'off',
+                label: isWork ? 'Día laboral' : 'Día libre',
+                start_time: '',
+                end_time: '',
+                crosses_midnight: false,
+                has_correction: false,
+                has_exception: false,
+                exception_kind: null,
+                notes: '',
+              });
+            } else {
+              out.push({
+                shift_date: dStr,
+                cycle_day: null,
+                cycle_number: null,
+                is_work_day: isWork,
+                shift_type: st,
+                label: lbl,
+                start_time: startT,
+                end_time: endT,
+                crosses_midnight: isWork && Boolean(startT && endT && endT < startT),
+                has_correction: false,
+                has_exception: hasEx,
+                exception_kind: exKind,
+                notes,
+              });
+            }
+            continue;
+          }
           let cycle = null;
           for (const c of ownerCycles) {
             if (c.start_date <= dStr) cycle = c;

@@ -61,12 +61,14 @@ async function runStage7DesktopE2E(appUrl, mock) {
     const requestedOnBoot = await pagePapa.evaluate(() => window.__notifPermRequestedOnBoot);
     assert.equal(requestedOnBoot, false, 'Must NEVER auto-request notification permission on open');
 
-    // Configure private 6x2 cycle (07:00-15:00 / 23:00-07:00)
+    // Configure private shifts (07:00-15:00 / 23:00-07:00)
     await pagePapa.click('.sidebar-rail [data-nav="turnos"]');
-    await pagePapa.waitForSelector('#form-cycle-config');
-    await pagePapa.fill('#cycle-start-date', todayStr);
-    await pagePapa.click('#form-cycle-config button[type="submit"]');
-    await pagePapa.waitForSelector('#btn-edit-cycle');
+    await pagePapa.waitForSelector('#monthly-shift-planner');
+    await pagePapa.click('details.manual-quick-6x2 summary');
+    await pagePapa.selectOption('#quick-start-day', String(Number(todayStr.slice(8, 10))));
+    await pagePapa.click('#btn-apply-quick-6x2');
+    await pagePapa.click('#btn-save-manual-month');
+    await pagePapa.waitForFunction(() => document.getElementById('planner-unsaved-badge') === null);
 
     // Add a football match so exported calendar has sports + visits
     await pagePapa.click('.sidebar-rail [data-nav="calendario"]');

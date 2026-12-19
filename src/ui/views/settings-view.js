@@ -337,7 +337,7 @@ export function renderSettingsView(state, settingsUi = {}, samiRuntime = null) {
                       <button type="submit" class="btn btn-soft btn-block">Guardar privacidad de turnos</button>
                     </form>
                   `
-                  : `<p class="field-hint">Configura primero tu ciclo 6×2 en Mis turnos para ajustar esta preferencia.</p>`
+                  : `<p class="field-hint">Asigna tus turnos en Mis turnos para ajustar esta preferencia.</p>`
               }
             </article>
           `
