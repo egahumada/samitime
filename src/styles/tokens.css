@@ -1,8 +1,8 @@
 :root {
-  /* Identidad visual SamiTime: Azul noche, Azul eléctrico, Coral y tonos claros limpios */
-  --brand-deep: #0B1528;
-  --brand-sage: #2563EB;
-  --brand-soft: #DCE7FF;
+  /* Identidad visual SamiTime: Grafito / Obsidiana, Coral eléctrico y tonos claros limpios */
+  --brand-deep: #111827;
+  --brand-sage: #1F2937;
+  --brand-soft: #E5E7EB;
   --brand-cream: #F4F7FB;
   --brand-white: #FFFFFF;
   --brand-coral: #FF5E3A;
@@ -11,28 +11,28 @@
   /* Tema claro predeterminado */
   --bg-app: #F4F7FB;
   --bg-surface: #FFFFFF;
-  --bg-surface-alt: #EDF2FA;
-  --bg-soft-tint: rgba(37, 99, 235, 0.09);
-  --bg-sage-tint: rgba(37, 99, 235, 0.15);
-  --bg-nav: rgba(255, 255, 255, 0.88);
+  --bg-surface-alt: #EEF1F6;
+  --bg-soft-tint: rgba(17, 24, 39, 0.06);
+  --bg-sage-tint: rgba(17, 24, 39, 0.11);
+  --bg-nav: rgba(255, 255, 255, 0.9);
 
-  --text-primary: #0E1A30;
-  --text-secondary: #3E506E;
-  --text-muted: #64748B;
+  --text-primary: #111827;
+  --text-secondary: #374151;
+  --text-muted: #6B7280;
   --text-on-deep: #FFFFFF;
   --text-on-sage: #FFFFFF;
 
-  --border-subtle: rgba(15, 23, 42, 0.09);
-  --border-strong: rgba(15, 23, 42, 0.2);
-  --border-soft-green: rgba(37, 99, 235, 0.24);
+  --border-subtle: rgba(17, 24, 39, 0.09);
+  --border-strong: rgba(17, 24, 39, 0.2);
+  --border-soft-green: rgba(17, 24, 39, 0.16);
 
-  --accent-primary: #2563EB;
-  --accent-primary-hover: #1D4ED8;
-  --accent-secondary: #0B1528;
-  --accent-secondary-hover: #162442;
+  --accent-primary: #18181B;
+  --accent-primary-hover: #27272A;
+  --accent-secondary: #111827;
+  --accent-secondary-hover: #1F2937;
   --accent-coral: #FF5E3A;
   --accent-coral-hover: #E64824;
-  --accent-soft: #DCE7FF;
+  --accent-soft: #E5E7EB;
 
   --status-success-bg: rgba(16, 185, 129, 0.14);
   --status-success-text: #066E50;
@@ -41,11 +41,11 @@
   --status-error-bg: rgba(239, 68, 68, 0.14);
   --status-error-text: #B91C1C;
 
-  --shadow-card: 0 10px 30px rgba(11, 21, 40, 0.06), 0 1px 3px rgba(11, 21, 40, 0.04);
-  --shadow-elevated: 0 20px 44px rgba(11, 21, 40, 0.14);
-  --glow-primary: 0 8px 24px rgba(37, 99, 235, 0.28);
-  --hero-gradient: linear-gradient(135deg, #070F20 0%, #132856 48%, #2563EB 84%, #4F46E5 100%);
-  --nav-active-gradient: linear-gradient(135deg, #2563EB 0%, #4F46E5 100%);
+  --shadow-card: 0 10px 30px rgba(17, 24, 39, 0.06), 0 1px 3px rgba(17, 24, 39, 0.04);
+  --shadow-elevated: 0 20px 44px rgba(17, 24, 39, 0.16);
+  --glow-primary: 0 8px 22px rgba(17, 24, 39, 0.22);
+  --hero-gradient: linear-gradient(135deg, #0D1117 0%, #181C24 55%, #27272F 84%, #3D211E 100%);
+  --nav-active-gradient: linear-gradient(135deg, #111827 0%, #1F2937 65%, #303642 100%);
   --card-inset-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.72);
 
   /* Colores diferenciados para turnos (Tema claro) */
@@ -69,7 +69,7 @@
   --shift-custom-text: #4F35AE;
   --shift-custom-border: #C7BBFB;
 
-  --shift-correction-accent: #2563EB;
+  --shift-correction-accent: #4B5563;
   --shift-exception-accent: #FF5E3A;
 
   /* Eventos Calendario General */
@@ -77,9 +77,9 @@
   --ev-visit-proposed-text: #BD3414;
   --ev-visit-proposed-border: #FFAA91;
 
-  --ev-visit-confirmed-bg: #0B1528;
+  --ev-visit-confirmed-bg: #111827;
   --ev-visit-confirmed-text: #FFFFFF;
-  --ev-visit-confirmed-border: #2563EB;
+  --ev-visit-confirmed-border: #FF5E3A;
 
   --ev-visit-muted-bg: #EAEEF5;
   --ev-visit-muted-text: #59677E;
@@ -119,11 +119,11 @@
 
 html[data-theme="dark"] {
   --bg-app: #070D19;
-  --bg-surface: #0F1A2E;
-  --bg-surface-alt: #16243E;
-  --bg-soft-tint: rgba(59, 130, 246, 0.14);
-  --bg-sage-tint: rgba(59, 130, 246, 0.22);
-  --bg-nav: rgba(12, 21, 38, 0.9);
+  --bg-surface: #111622;
+  --bg-surface-alt: #182030;
+  --bg-soft-tint: rgba(255, 94, 58, 0.13);
+  --bg-sage-tint: rgba(255, 94, 58, 0.2);
+  --bg-nav: rgba(14, 18, 28, 0.92);
 
   --text-primary: #F1F5F9;
   --text-secondary: #CBD5E1;
@@ -133,15 +133,15 @@ html[data-theme="dark"] {
 
   --border-subtle: rgba(148, 163, 184, 0.14);
   --border-strong: rgba(148, 163, 184, 0.28);
-  --border-soft-green: rgba(59, 130, 246, 0.34);
+  --border-soft-green: rgba(255, 94, 58, 0.34);
 
-  --accent-primary: #3B82F6;
-  --accent-primary-hover: #60A5FA;
+  --accent-primary: #FF6E4A;
+  --accent-primary-hover: #FF8566;
   --accent-secondary: #FF6E4A;
   --accent-secondary-hover: #FF8566;
   --accent-coral: #FF704D;
   --accent-coral-hover: #FF896B;
-  --accent-soft: #1E3A6E;
+  --accent-soft: #2B1D1E;
 
   --status-success-bg: rgba(16, 185, 129, 0.2);
   --status-success-text: #6EE7B7;
@@ -152,9 +152,9 @@ html[data-theme="dark"] {
 
   --shadow-card: 0 14px 34px rgba(0, 0, 0, 0.42), 0 1px 2px rgba(0, 0, 0, 0.28);
   --shadow-elevated: 0 22px 48px rgba(0, 0, 0, 0.56);
-  --glow-primary: 0 8px 26px rgba(59, 130, 246, 0.34);
-  --hero-gradient: linear-gradient(135deg, #0A1429 0%, #152D63 52%, #2563EB 86%, #4F46E5 100%);
-  --nav-active-gradient: linear-gradient(135deg, #3B82F6 0%, #6366F1 100%);
+  --glow-primary: 0 8px 24px rgba(224, 75, 42, 0.32);
+  --hero-gradient: linear-gradient(135deg, #0A0E17 0%, #161C29 54%, #252630 82%, #47201B 100%);
+  --nav-active-gradient: linear-gradient(135deg, #DF4927 0%, #B83518 100%);
   --card-inset-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.06);
 
   --shift-morning-bg: rgba(16, 185, 129, 0.2);
@@ -184,9 +184,9 @@ html[data-theme="dark"] {
   --ev-visit-proposed-text: #FECACA;
   --ev-visit-proposed-border: rgba(255, 112, 77, 0.52);
 
-  --ev-visit-confirmed-bg: #1E3A8A;
+  --ev-visit-confirmed-bg: #1F2937;
   --ev-visit-confirmed-text: #FFFFFF;
-  --ev-visit-confirmed-border: #60A5FA;
+  --ev-visit-confirmed-border: #FF6E4A;
 
   --ev-visit-muted-bg: rgba(148, 163, 184, 0.14);
   --ev-visit-muted-text: #94A3B8;

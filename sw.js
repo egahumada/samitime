@@ -1,4 +1,4 @@
-const CACHE_NAME = 'samitime-shell-v21-manual-months-milu-visits';
+const CACHE_NAME = 'samitime-shell-v22-obsidian-coral';
 
 const APP_SHELL_ASSETS = [
   '/',

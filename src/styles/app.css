@@ -78,15 +78,15 @@ button {
   display: flex;
   flex-direction: column;
   background:
-    radial-gradient(620px circle at 92% -4%, rgba(37, 99, 235, 0.08), transparent 60%),
-    radial-gradient(500px circle at 4% 22%, rgba(255, 94, 58, 0.05), transparent 55%),
+    radial-gradient(620px circle at 92% -4%, rgba(255, 94, 58, 0.06), transparent 60%),
+    radial-gradient(500px circle at 4% 22%, rgba(17, 24, 39, 0.04), transparent 55%),
     var(--bg-app);
 }
 
 html[data-theme="dark"] .app-shell {
   background:
-    radial-gradient(640px circle at 90% -4%, rgba(59, 130, 246, 0.14), transparent 60%),
-    radial-gradient(520px circle at 8% 30%, rgba(255, 112, 77, 0.08), transparent 55%),
+    radial-gradient(640px circle at 90% -4%, rgba(255, 94, 58, 0.12), transparent 60%),
+    radial-gradient(520px circle at 8% 30%, rgba(148, 163, 184, 0.06), transparent 55%),
     var(--bg-app);
 }
 
@@ -128,7 +128,7 @@ html[data-theme="dark"] .app-shell {
   width: 40px;
   height: 40px;
   border-radius: 13px;
-  background: var(--nav-active-gradient);
+  background: linear-gradient(135deg, #111827 0%, #27272A 68%, #FF5E3A 135%);
   color: var(--brand-white);
   display: grid;
   place-items: center;
@@ -274,13 +274,19 @@ html[data-theme="dark"] .app-shell {
   width: fit-content;
   padding: 5px 12px;
   border-radius: var(--radius-pill);
-  background: linear-gradient(135deg, rgba(37, 99, 235, 0.12) 0%, rgba(99, 102, 241, 0.12) 100%);
-  color: var(--accent-primary);
-  border: 1px solid var(--border-soft-green);
+  background: linear-gradient(135deg, rgba(255, 94, 58, 0.1) 0%, rgba(17, 24, 39, 0.06) 100%);
+  color: #C23B1D;
+  border: 1px solid rgba(255, 94, 58, 0.28);
   font-size: 0.76rem;
   font-weight: 800;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+}
+
+html[data-theme="dark"] .page-eyebrow {
+  background: linear-gradient(135deg, rgba(255, 110, 74, 0.18) 0%, rgba(255, 255, 255, 0.05) 100%);
+  color: #FF8E72;
+  border-color: rgba(255, 110, 74, 0.36);
 }
 
 .page-title {
@@ -459,9 +465,14 @@ html[data-theme="dark"] .card-hero {
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: linear-gradient(135deg, var(--accent-primary-hover) 0%, #4338CA 100%);
+  background: linear-gradient(135deg, #1F2937 0%, #374151 100%);
   transform: translateY(-1px);
-  box-shadow: 0 10px 26px rgba(37, 99, 235, 0.36);
+  box-shadow: 0 10px 26px rgba(17, 24, 39, 0.28);
+}
+
+html[data-theme="dark"] .btn-primary:hover:not(:disabled) {
+  background: linear-gradient(135deg, #FF6E4A 0%, #D94826 100%);
+  box-shadow: 0 10px 26px rgba(224, 75, 42, 0.38);
 }
 
 .btn-coral {
@@ -1173,8 +1184,8 @@ html[data-theme="dark"] .card-hero {
 .sami-character-stage {
   border-radius: var(--radius-card);
   background:
-    radial-gradient(circle at 20% 50%, rgba(37, 99, 235, 0.14), transparent 58%),
-    radial-gradient(circle at 80% 25%, rgba(255, 94, 58, 0.08), transparent 50%),
+    radial-gradient(circle at 20% 50%, rgba(17, 24, 39, 0.06), transparent 58%),
+    radial-gradient(circle at 80% 25%, rgba(255, 94, 58, 0.09), transparent 50%),
     var(--bg-surface-alt);
   border: 1px solid var(--border-soft-green);
   padding: 16px;
@@ -1186,8 +1197,8 @@ html[data-theme="dark"] .card-hero {
 }
 
 .sami-character-stage:hover {
-  border-color: var(--accent-primary);
-  box-shadow: 0 12px 28px rgba(37, 99, 235, 0.14);
+  border-color: var(--accent-coral);
+  box-shadow: 0 12px 28px rgba(17, 24, 39, 0.12);
 }
 
 .sami-stage-box {
@@ -1218,7 +1229,7 @@ html[data-theme="dark"] .card-hero {
   position: absolute;
   inset: 8%;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(37, 99, 235, 0.18) 0%, transparent 72%);
+  background: radial-gradient(circle, rgba(255, 94, 58, 0.14) 0%, transparent 72%);
   pointer-events: none;
   z-index: 0;
 }
@@ -1366,9 +1377,9 @@ html[data-theme="dark"] .sami-stage-shadow {
   font-size: 0.74rem;
   font-weight: 800;
   color: #ffffff;
-  background: linear-gradient(135deg, #0b1528 0%, #2563eb 65%, #7c3aed 100%);
-  border: 1.5px solid #84cc16;
-  box-shadow: 0 6px 14px rgba(11, 21, 40, 0.25);
+  background: linear-gradient(135deg, #111827 0%, #27272A 60%, #FF5E3A 120%);
+  border: 1.5px solid #FF5E3A;
+  box-shadow: 0 6px 14px rgba(17, 24, 39, 0.25);
   pointer-events: none;
   animation: samiBubbleIn 0.2s ease-out both;
 }
@@ -1381,9 +1392,9 @@ html[data-theme="dark"] .sami-stage-shadow {
   transform: translateX(-50%) rotate(45deg);
   width: 8px;
   height: 8px;
-  background: #2563eb;
-  border-right: 1.5px solid #84cc16;
-  border-bottom: 1.5px solid #84cc16;
+  background: #27272A;
+  border-right: 1.5px solid #FF5E3A;
+  border-bottom: 1.5px solid #FF5E3A;
 }
 
 .sami-card-controls {
@@ -1401,7 +1412,7 @@ html[data-theme="dark"] .sami-stage-shadow {
 .sami-shortcut-btn {
   appearance: none;
   background: transparent;
-  border: 1px dashed rgba(37, 99, 235, 0.35);
+  border: 1px dashed rgba(255, 94, 58, 0.42);
   border-radius: 14px;
   padding: 10px 12px;
   text-align: left;
@@ -1412,8 +1423,8 @@ html[data-theme="dark"] .sami-stage-shadow {
 
 .sami-shortcut-btn:hover,
 .sami-shortcut-btn:focus-visible {
-  border-color: #2563eb;
-  background: rgba(37, 99, 235, 0.08);
+  border-color: var(--accent-coral);
+  background: rgba(255, 94, 58, 0.08);
   transform: translateY(-1px);
 }
 
@@ -1437,8 +1448,8 @@ html[data-theme="dark"] .sami-stage-shadow {
   margin-top: 10px;
   padding: 8px 12px;
   border-radius: 14px;
-  background: linear-gradient(90deg, rgba(37, 99, 235, 0.1) 0%, rgba(124, 58, 237, 0.08) 100%);
-  border: 1px solid rgba(37, 99, 235, 0.24);
+  background: linear-gradient(90deg, rgba(17, 24, 39, 0.06) 0%, rgba(255, 94, 58, 0.1) 100%);
+  border: 1px solid rgba(255, 94, 58, 0.26);
 }
 
 .sami-cal-tip-text {
@@ -1563,9 +1574,9 @@ html[data-theme="dark"] .sami-stage-shadow {
   border-radius: var(--radius-pill);
   font-size: 0.76rem;
   font-weight: 800;
-  background-color: rgba(37, 99, 235, 0.13);
+  background-color: rgba(75, 85, 99, 0.13);
   color: var(--shift-correction-accent);
-  border: 1px solid rgba(37, 99, 235, 0.35);
+  border: 1px solid rgba(75, 85, 99, 0.35);
 }
 
 .exception-tag {
@@ -1604,9 +1615,9 @@ html[data-theme="dark"] .sami-stage-shadow {
 }
 
 .segmented-btn.active {
-  background: linear-gradient(135deg, var(--accent-primary) 0%, #1D4ED8 100%);
+  background: var(--nav-active-gradient);
   color: #FFFFFF;
-  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);
+  box-shadow: 0 4px 12px rgba(17, 24, 39, 0.22);
 }
 
 /* Mis Turnos Summary & Lists */
@@ -1955,7 +1966,7 @@ html[data-theme="dark"] .sami-stage-shadow {
 .cal-mode-tab.active {
   background: var(--nav-active-gradient);
   color: var(--text-on-deep);
-  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.24);
+  box-shadow: 0 4px 12px rgba(17, 24, 39, 0.22);
 }
 
 .cal-filter-row {
@@ -1983,7 +1994,7 @@ html[data-theme="dark"] .sami-stage-shadow {
   background: var(--nav-active-gradient);
   color: var(--text-on-deep);
   border-color: transparent;
-  box-shadow: 0 4px 10px rgba(37, 99, 235, 0.22);
+  box-shadow: 0 4px 10px rgba(17, 24, 39, 0.2);
 }
 
 /* Event color classes (Stage 3 visual coding) */
@@ -2110,7 +2121,7 @@ html[data-theme="dark"] .sami-stage-shadow {
 /* Clear Visit Highlights & Pills on Calendar Cells */
 .cal-cell.has-visit-confirmed {
   border-color: var(--ev-visit-confirmed-border);
-  box-shadow: inset 0 0 0 1.5px var(--ev-visit-confirmed-border), 0 4px 12px rgba(37, 99, 235, 0.16);
+  box-shadow: inset 0 0 0 1.5px var(--ev-visit-confirmed-border), 0 4px 12px rgba(255, 94, 58, 0.16);
 }
 
 .cal-cell.has-visit-proposed {
